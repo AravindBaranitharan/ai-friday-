@@ -33,6 +33,7 @@ import Money from "@/components/Money";
 import ProductImage from "@/components/ProductImage";
 import Timeline, { BASE_STEPS, type TimelineStep } from "@/components/Timeline";
 import DecisionForm from "@/components/DecisionForm";
+import { READ_ONLY_ROLES, useAuth } from "@/lib/auth";
 import { ErrorState, LoadingBlock, Skeleton } from "@/components/States";
 
 const ORDER: AgentId[] = [...BASE_STEPS, "orchestrator", "recovery_routing", "customer_experience"];
@@ -63,6 +64,8 @@ export default function CaseWorkspace() {
   const search = useSearchParams();
   const router = useRouter();
   const { data: c, error, loading, reload, setData } = useApi(() => api.returnCase(id), [id]);
+  const { user: me } = useAuth();
+  const readOnly = !!me && READ_ONLY_ROLES.includes(me.role);
 
   const [steps, setSteps] = useState<TimelineStep[]>([]);
   const [liveTasks, setLiveTasks] = useState<HumanTask[]>([]);
@@ -184,9 +187,9 @@ export default function CaseWorkspace() {
           <div className="panel lg:sticky lg:top-[72px]">
             <div className="panel-head">
               <h2>Agent orchestration</h2>
-              <button className="btn btn-secondary btn-sm" onClick={startRun} disabled={running || !c}>
+              {readOnly ? <span className="cap">Read-only</span> : <button className="btn btn-secondary btn-sm" onClick={startRun} disabled={running || !c}>
                 {running ? "Running…" : c?.agent_runs?.length ? (<><RotateCcw size={14} aria-hidden /> Re-run</>) : (<><Play size={14} aria-hidden /> Run assessment</>)}
-              </button>
+              </button>}
             </div>
             <div className="panel-body max-h-none lg:max-h-[calc(100vh-150px)] lg:overflow-y-auto" data-lenis-prevent>
               {displaySteps.length || running ? (
@@ -194,9 +197,11 @@ export default function CaseWorkspace() {
               ) : c ? (
                 <div className="grid gap-3 text-[14px]">
                   <p className="text-secondary">No assessment has run for this case version yet.</p>
-                  <button className="btn btn-primary" onClick={startRun}>
-                    <Play size={16} aria-hidden /> Run assessment
-                  </button>
+                  {readOnly ? null : (
+                    <button className="btn btn-primary" onClick={startRun}>
+                      <Play size={16} aria-hidden /> Run assessment
+                    </button>
+                  )}
                   {runError ? <p className="text-blocked">{runError}</p> : null}
                 </div>
               ) : (
@@ -292,6 +297,8 @@ function Passport({
   onCase: (c: ReturnCase) => void;
   onAddedEvidence: (c: ReturnCase) => void;
 }) {
+  const { user: me } = useAuth();
+  const readOnly = !!me && READ_ONLY_ROLES.includes(me.role);
   const runs = c.agent_runs ?? [];
   const latest = (a: AgentId) => [...runs].reverse().find((r) => r.agent === a);
   const insp = latest("product_inspection")?.output ?? {};
@@ -337,7 +344,7 @@ function Passport({
         title="Evidence"
         aside={c.evidence_complete ? <Chip tone="approved">Evidence complete</Chip> : <Chip tone="review">Evidence incomplete</Chip>}
       >
-        {!c.evidence_complete && (c.missing_evidence ?? []).length ? (
+        {!readOnly && !c.evidence_complete && (c.missing_evidence ?? []).length ? (
           <MissingEvidence c={c} disabled={running} onAdded={onAddedEvidence} />
         ) : null}
         <EvidenceView c={c} />
@@ -654,7 +661,7 @@ function Passport({
         </Section>
       ) : null}
 
-      <DisputePanel c={c} onCase={onCase} />
+      {readOnly ? null : <DisputePanel c={c} onCase={onCase} />}
 
       {/* Agent run log */}
       {runs.length ? (

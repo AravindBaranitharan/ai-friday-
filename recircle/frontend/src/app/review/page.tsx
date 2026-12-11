@@ -14,13 +14,20 @@ import Stamp from "@/components/Stamp";
 import DecisionForm from "@/components/DecisionForm";
 import { Chip } from "@/components/StatusChip";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/States";
+import { useAuth } from "@/lib/auth";
 
 export default function ReviewPage() {
+  const { user } = useAuth();
+  const mineAvailable = !!user && user.can_decide.length > 0;
+  const [mineOnly, setMineOnly] = useState(mineAvailable);
   const [role, setRole] = useState<Role | "">("");
   const { data, error, loading, reload } = useApi(() => api.tasks({ status: "open" }), []);
   const [flash, setFlash] = useState<string | null>(null);
-  const tasks = (data ?? []).filter((t) => !role || t.role === role);
-  const counts = ROLES.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r]: (data ?? []).filter((t) => t.role === r).length }), {});
+  const isMine = (t: HumanTask) => !!user && user.can_decide.includes(t.checkpoint);
+  const scoped = (data ?? []).filter((t) => !(mineOnly && mineAvailable) || isMine(t));
+  const tasks = scoped.filter((t) => !role || t.role === role);
+  const counts = ROLES.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r]: scoped.filter((t) => t.role === r).length }), {});
+  const mineCount = (data ?? []).filter(isMine).length;
 
   return (
     <>
@@ -29,9 +36,23 @@ export default function ReviewPage() {
         title="Review queue"
         lede="Agents prepare the evidence and a recommendation. A named person in the accountable role decides. Every decision binds to the case version and the audit trail."
       >
-        <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Filter by role">
+        <div className="mt-6 flex flex-wrap items-center gap-3 text-[13.5px]">
+          {mineAvailable ? (
+            <div className="flex gap-1 rounded-full border border-graphite p-0.5" role="group" aria-label="Scope">
+              <button aria-pressed={mineOnly} onClick={() => setMineOnly(true)} className={`rounded-full px-4 py-1 ${mineOnly ? "bg-tcs-blue text-white" : "text-grey hover:text-white"}`}>
+                Mine to decide · {mineCount}
+              </button>
+              <button aria-pressed={!mineOnly} onClick={() => setMineOnly(false)} className={`rounded-full px-4 py-1 ${!mineOnly ? "bg-tcs-blue text-white" : "text-grey hover:text-white"}`}>
+                Show all · {(data ?? []).length}
+              </button>
+            </div>
+          ) : (
+            <span className="text-grey">Read-only view. Your role does not decide checkpoints.</span>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="Filter by role">
           <button role="tab" aria-selected={!role} onClick={() => setRole("")} className={`rounded-full border px-4 py-1.5 text-[13.5px] ${!role ? "border-white bg-white text-black" : "border-graphite text-grey hover:text-white"}`}>
-            All roles · {(data ?? []).length}
+            All roles · {scoped.length}
           </button>
           {ROLES.map((r) => (
             <button key={r} role="tab" aria-selected={role === r} onClick={() => setRole(r)} className={`rounded-full border px-4 py-1.5 text-[13.5px] ${role === r ? "border-white bg-white text-black" : "border-graphite text-grey hover:text-white"}`}>
@@ -54,7 +75,7 @@ export default function ReviewPage() {
           </div>
         ) : !tasks.length ? (
           <EmptyState title="No open checkpoints">
-            {role ? "Nothing waiting for this role. " : "Nothing waiting. "}Run a case from the <Link href="/returns/new" className="text-tcs-blue underline">returns desk</Link> to create one.
+            {mineOnly && mineAvailable ? "Nothing waiting for you to decide. Use Show all to see other roles' checkpoints. " : role ? "Nothing waiting for this role. " : "Nothing waiting. "}Run a case from the <Link href="/returns/new" className="text-tcs-blue underline">returns desk</Link> to create one.
           </EmptyState>
         ) : (
           <ul className="grid gap-4">
@@ -62,6 +83,7 @@ export default function ReviewPage() {
               <TaskRow
                 key={t.id}
                 t={t}
+                isMine={isMine(t)}
                 onDone={(c) => {
                   setFlash(`Decision recorded on ${c.id}. Case status: ${c.status.replace(/_/g, " ")}.`);
                   reload();
@@ -75,7 +97,7 @@ export default function ReviewPage() {
   );
 }
 
-function TaskRow({ t, onDone }: { t: HumanTask; onDone: (c: ReturnCase) => void }) {
+function TaskRow({ t, onDone, isMine }: { t: HumanTask; onDone: (c: ReturnCase) => void; isMine: boolean }) {
   const [open, setOpen] = useState(false);
   const [c, setC] = useState<ReturnCase | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -118,8 +140,8 @@ function TaskRow({ t, onDone }: { t: HumanTask; onDone: (c: ReturnCase) => void 
             {overdue ? " · past SLA" : age > 0 ? ` · due ${dateTime(t.due_at)}` : ""}
           </span>
         </div>
-        <button className="btn btn-primary btn-sm" onClick={expand} aria-expanded={open}>
-          {open ? "Close" : "Decide"}
+        <button className={`btn btn-sm ${isMine ? "btn-primary" : "btn-secondary"}`} onClick={expand} aria-expanded={open}>
+          {open ? "Close" : isMine ? "Decide" : "View"}
         </button>
       </div>
       {open ? (

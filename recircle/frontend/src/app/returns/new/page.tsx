@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Search, Upload } from "lucide-react";
 import { api, mediaUrl } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { useAuth, USER_ROLE_LABEL } from "@/lib/auth";
 import type { Category, ChecklistItem, Customer, Order, OrderLine, Scenario } from "@/lib/types";
 import { CATEGORY_LABEL, date, humanize, inr } from "@/lib/format";
 import PageHeader, { Container } from "@/components/PageHeader";
@@ -26,6 +27,23 @@ const DECLARATIONS = [
 type Dict = Record<string, any>;
 
 export default function NewReturnPage() {
+  const { user } = useAuth();
+  if (user && !user.can_create_returns) {
+    return (
+      <>
+        <PageHeader eyebrow="Returns desk" title="Start a return" />
+        <Container className="py-8">
+          <EmptyState title="Read-only for your role">
+            {USER_ROLE_LABEL[user.role] ?? user.role} accounts cannot start returns. Sign in as a store associate or returns operations user to use the returns desk.
+          </EmptyState>
+        </Container>
+      </>
+    );
+  }
+  return <NewReturnDesk />;
+}
+
+function NewReturnDesk() {
   const router = useRouter();
   const [step, setStep] = useState<Step>(0);
   const [mode, setMode] = useState<"scenario" | "search">("scenario");

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Lock, ShieldAlert, UserCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { useAuth } from "@/lib/auth";
 import { ROUTES } from "@/lib/types";
 import { ROUTE_LABEL, inr, num, pct } from "@/lib/format";
 import { Container, Stripe } from "@/components/PageHeader";
@@ -58,6 +59,7 @@ const AGENTS = [
 
 export default function Overview() {
   const dash = useApi(() => api.dashboard(), []);
+  const canCreate = !!useAuth().user?.can_create_returns;
   const [active, setActive] = useState(0);
   const stepRefs = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -89,9 +91,11 @@ export default function Overview() {
               A product- and return-aware hybrid AI that assesses every returned item, recommends its best safe recovery route and leaves safety, disposition and refund decisions with accountable people.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <Link href="/returns/new" className="btn btn-primary">
-                Start a return <ArrowRight size={16} aria-hidden />
-              </Link>
+              {canCreate ? (
+                <Link href="/returns/new" className="btn btn-primary">
+                  Start a return <ArrowRight size={16} aria-hidden />
+                </Link>
+              ) : null}
               <Link href="/review" className="btn btn-dark">
                 Open review queue
               </Link>
@@ -226,9 +230,11 @@ export default function Overview() {
           </div>
           <Reveal className="mt-12 flex flex-wrap items-center gap-6 rounded-[8px] border border-graphite p-6">
             <p className="flex-1 text-[16px] text-[#C9CACD]">Walk a return through the desk, watch the agents work, then approve it as a returns assessor.</p>
-            <Link href="/returns/new" className="btn btn-primary">
-              Start a return <ArrowRight size={16} aria-hidden />
-            </Link>
+            {canCreate ? (
+              <Link href="/returns/new" className="btn btn-primary">
+                Start a return <ArrowRight size={16} aria-hidden />
+              </Link>
+            ) : null}
             <Link href="/review" className="btn btn-dark">
               Open review queue
             </Link>

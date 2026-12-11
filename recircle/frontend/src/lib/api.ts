@@ -22,6 +22,8 @@ import type {
   Store,
   ValidationResult,
 } from "./types";
+import type { DemoUser, Session, User } from "./auth";
+import { readSession, writeSession } from "./auth";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8010").replace(/\/$/, "");
 
@@ -48,12 +50,31 @@ function qs(params: Record<string, string | number | undefined | null>): string 
   return s ? `?${s}` : "";
 }
 
+function authHeader(): Record<string, string> {
+  const s = readSession();
+  return s ? { Authorization: `Bearer ${s.token}` } : {};
+}
+
+function onUnauthorised() {
+  if (typeof window === "undefined") return;
+  writeSession(null);
+  const here = window.location.pathname + window.location.search;
+  if (window.location.pathname !== "/login" && !window.location.pathname.startsWith("/track/")) {
+    // Full navigation: this runs outside React, so the router is not available here.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign(`/login?next=${encodeURIComponent(here)}`);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: init?.body instanceof FormData ? init?.headers : { "Content-Type": "application/json", ...init?.headers },
+      headers:
+        init?.body instanceof FormData
+          ? { ...authHeader(), ...(init?.headers as Record<string, string> | undefined) }
+          : { "Content-Type": "application/json", ...authHeader(), ...(init?.headers as Record<string, string> | undefined) },
       cache: "no-store",
     });
   } catch {
@@ -67,6 +88,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
+    if (res.status === 401 && !path.startsWith("/api/auth/")) onUnauthorised();
     throw new ApiError(res.status, detail);
   }
   return (await res.json()) as T;
@@ -76,6 +98,9 @@ const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const api = {
+  login: (username: string, password: string) => post<Session>("/api/auth/login", { username, password }),
+  me: () => request<User>("/api/auth/me"),
+  demoUsers: () => request<DemoUser[]>("/api/auth/demo-users"),
   health: () => request<Health>("/api/health"),
   meta: () => request<Meta>("/api/meta"),
   stores: () => request<Store[]>("/api/stores"),

@@ -246,3 +246,34 @@ Step order: 1 `customer_order`, 2 `router`, 3 `product_inspection`, 4 `safety_co
 4. Every agent output, human decision and system action writes an `audit_events` row. Approvals bind to `case_version`; new evidence invalidates open approvals.
 5. Unknown policy or missing mandatory evidence → `on_hold` / `awaiting_evidence`, never a guessed disposition.
 6. Execution is simulated (WMS, ERP, supplier portal, recycler booking, CRM); references look like `WMS-TRF-58213`, status `simulated`.
+
+## Authentication (demo login, v1.1)
+
+Demo-only login for the stakeholders in D1. Passwords are hardcoded in `backend/app/auth.py` and listed in `docs/DEMO_LOGINS.md`. Not for production: no lockout, no password reset, no SSO.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/auth/login` | `{ username, password }` | `{ token, user: User, expires_at }` or 401 `{detail: "Incorrect username or password"}` |
+| GET | `/api/auth/me` | header `Authorization: Bearer <token>` | `User` or 401 |
+| GET | `/api/auth/demo-users` | | `{ username, password, name, role, stakeholder, description }[]` (demo mode only) |
+
+```ts
+interface User {
+  username: string; name: string;
+  role: "leadership"|"returns_operations"|"store_associate"|"returns_assessor"|"quality"|"product_safety"|"merchandising"|"customer_service"|"customer"|"supplier"|"admin";
+  stakeholder: string;              // D1 stakeholder group label
+  can_decide: Checkpoint[];         // checkpoints this user may decide
+  can_create_returns: boolean;
+  home: string;                     // landing route after login, e.g. "/review"
+  customer_id: string|null;         // set for role "customer"
+  store_id: string|null;
+}
+```
+
+Token: HMAC-SHA256 signed, 8-hour expiry. Frontend stores it in `localStorage` (`recircle.session`) and sends `Authorization: Bearer <token>` on every API call.
+
+Enforcement in the POC:
+- `POST /api/tasks/{id}/decision`: when a token is sent, `approver` and `role` are taken from the token (body values ignored), and the user must be allowed to decide that checkpoint (else 403 `"<Name> (<role>) is not authorised to decide <checkpoint>"`). Checkpoint permissions: HC-CONDITION → returns_assessor, quality, returns_operations; HC-SAFETY → product_safety; HC-DISPOSITION → merchandising, returns_operations; HC-DISPUTE → customer_service; admin → all.
+- `POST /api/returns`: token roles allowed: store_associate, returns_operations, returns_assessor, customer, admin (403 otherwise).
+- `POST /api/demo/reset`: admin only when a token is sent.
+- Requests without a token keep working (backward compatible for scripts and the smoke test); the frontend always requires sign-in.

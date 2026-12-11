@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { useAuth } from "@/lib/auth";
 import { CATEGORIES, PATHS, STATUSES } from "@/lib/types";
 import { CATEGORY_LABEL, PATH_LABEL, STATUS_LABEL, dateTime, inr } from "@/lib/format";
 import PageHeader, { Container } from "@/components/PageHeader";
@@ -14,6 +15,7 @@ import GradeFrame from "@/components/GradeFrame";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/States";
 
 export default function ReturnsPage() {
+  const canCreate = !!useAuth().user?.can_create_returns;
   const [status, setStatus] = useState("");
   const [path, setPath] = useState("");
   const [category, setCategory] = useState("");
@@ -32,9 +34,11 @@ export default function ReturnsPage() {
         title="Return cases"
         lede="Every return from 80 stores and e-commerce as one case record, newest first."
         actions={
-          <Link href="/returns/new" className="btn btn-primary">
-            Start a return
-          </Link>
+          canCreate ? (
+            <Link href="/returns/new" className="btn btn-primary">
+              Start a return
+            </Link>
+          ) : undefined
         }
       />
       <Container className="py-8">

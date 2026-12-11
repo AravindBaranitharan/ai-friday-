@@ -3,15 +3,8 @@ import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { Grade, HumanTask, ReturnCase, Role, Route } from "@/lib/types";
 import { ROLES, ROUTES } from "@/lib/types";
-import { ROLE_LABEL, ROUTE_LABEL } from "@/lib/format";
-
-const DEFAULT_NAMES: Record<Role, string> = {
-  returns_assessor: "Priya Nair",
-  product_safety: "Arjun Mehta",
-  merchandising: "Kavya Iyer",
-  returns_operations: "Rahul Desai",
-  customer_service: "Sneha Kulkarni",
-};
+import { ROUTE_LABEL } from "@/lib/format";
+import { CHECKPOINT_APPROVERS, useAuth, USER_ROLE_LABEL } from "@/lib/auth";
 
 export default function DecisionForm({
   task,
@@ -29,8 +22,11 @@ export default function DecisionForm({
   compact?: boolean;
 }) {
   const initialRoute = proposedRoute ?? task.proposed_route ?? null;
-  const [role, setRole] = useState<Role>(task.role);
-  const [approver, setApprover] = useState(DEFAULT_NAMES[task.role] ?? "");
+  const { user } = useAuth();
+  const canDecide = !!user && user.can_decide.includes(task.checkpoint);
+  // Backend takes approver and role from the token; body values are kept for scripts without a token.
+  const role: Role = user && (ROLES as string[]).includes(user.role) ? (user.role as Role) : task.role;
+  const approver = user?.name ?? "";
   const [decision, setDecision] = useState<"approve" | "amend" | "reject">("approve");
   const [route, setRoute] = useState<Route | "">(initialRoute && !blockedRoutes.includes(initialRoute) ? initialRoute : "");
   const [grade, setGrade] = useState<Grade | "">(proposedGrade ?? task.grade ?? "");
@@ -45,7 +41,7 @@ export default function DecisionForm({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
-    if (!approver.trim()) return setErr("Enter the approver name. Every decision is bound to a named person.");
+    if (!canDecide) return setErr("You are not authorised to decide this checkpoint.");
     if (decision !== "approve" && !reason.trim()) return setErr("Give a reason when amending or rejecting.");
     if (isSafety && !testPassed) return setErr("Record the physical or functional test result.");
     setBusy(true);
@@ -61,7 +57,9 @@ export default function DecisionForm({
       });
       onDone(c);
     } catch (e2) {
-      if (e2 instanceof ApiError && e2.status === 409) {
+      if (e2 instanceof ApiError && e2.status === 403) {
+        setErr(`Not saved. ${e2.message}.`.replace(/\.\.$/, "."));
+      } else if (e2 instanceof ApiError && e2.status === 409) {
         setErr(`Not saved. The safety gate blocks this route for this item (${e2.message}). Choose an eligible route.`);
       } else {
         setErr(e2 instanceof Error ? e2.message : String(e2));
@@ -71,22 +69,23 @@ export default function DecisionForm({
     }
   };
 
+  if (!canDecide) {
+    return (
+      <p className={`text-[13.5px] text-secondary ${compact ? "" : "rounded-[8px] border border-rule bg-mist p-4"}`}>
+        This checkpoint needs {CHECKPOINT_APPROVERS[task.checkpoint] ?? "an authorised approver"}. Sign in as an authorised approver to decide.
+      </p>
+    );
+  }
+
   return (
     <form onSubmit={submit} className={`grid gap-3 ${compact ? "" : "rounded-[8px] border border-rule bg-mist p-4"}`}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="field">
-          <label htmlFor={`${idp}-role`}>Role</label>
-          <select id={`${idp}-role`} className="select" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABEL[r]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor={`${idp}-name`}>Approver name</label>
-          <input id={`${idp}-name`} className="input" value={approver} onChange={(e) => setApprover(e.target.value)} />
+        <div className="field sm:col-span-2 lg:col-span-2">
+          <span className="field-label">Approver</span>
+          <p className="rounded-[4px] border border-rule bg-white px-3 py-2 text-[14px]" aria-live="polite">
+            Signed in as <span className="font-semibold">{user?.name}</span>, {user?.stakeholder}
+            <span className="text-secondary"> · {user ? USER_ROLE_LABEL[user.role] : ""}</span>
+          </p>
         </div>
         <fieldset className="field">
           <legend className="field-label mb-1">Decision</legend>

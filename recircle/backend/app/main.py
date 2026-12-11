@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import actions, cases, config, dashboard, llm, media, rag, scenarios, workflow
+from . import actions, auth, cases, config, dashboard, llm, media, rag, scenarios, workflow
 from .db import dumps, execute, q, q1
 from .reference import CHECKLISTS, REASONS
 
@@ -32,6 +32,48 @@ def _wf_error(_: Request, exc: workflow.WorkflowError):
 
 
 # ------------------------------------------------------------------ meta
+
+@app.middleware("http")
+async def reject_invalid_tokens(request: Request, call_next):
+    """A request that sends a token must send a valid one; no token is allowed (scripts, smoke test)."""
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer ") and not request.url.path.startswith("/api/auth/login"):
+        if auth.verify_token(header[7:].strip()) is None:
+            return JSONResponse({"detail": "Session expired or invalid. Sign in again."}, status_code=401)
+    return await call_next(request)
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn):
+    user = auth.authenticate(body.username, body.password)
+    if user is None:
+        raise HTTPException(401, "Incorrect username or password")
+    token, exp = auth.issue_token(user["username"])
+    execute("INSERT INTO audit_events (return_id, actor, actor_type, event, detail) VALUES (NULL, %s, 'human', 'signed_in', %s)",
+            (user["name"], dumps({"username": user["username"], "role": user["role"]})))
+    return {"token": token, "user": auth.public_user(user),
+            "expires_at": datetime.fromtimestamp(exp, timezone.utc).isoformat()}
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    user = auth.current_user(request)
+    if user is None:
+        raise HTTPException(401, "Not signed in")
+    return auth.public_user(user)
+
+
+@app.get("/api/auth/demo-users")
+def demo_users():
+    """Demo accounts with hardcoded passwords, shown on the login page (POC only)."""
+    return [{k: u[k] for k in ("username", "password", "name", "role", "stakeholder", "description")} | {
+        "can_decide": auth.CHECKPOINT_RIGHTS.get(u["role"], [])} for u in auth.DEMO_USERS]
+
 
 @app.get("/api/health")
 def health():
@@ -197,7 +239,10 @@ class ReturnIn(BaseModel):
 
 
 @app.post("/api/returns")
-def create_return(body: ReturnIn):
+def create_return(body: ReturnIn, request: Request):
+    user = auth.current_user(request)
+    if user and user["role"] not in auth.CREATE_RETURN_ROLES:
+        raise HTTPException(403, f"{user['name']} ({user['stakeholder']}) cannot register returns")
     cid = actions.create_return(body.model_dump())
     return cases.get_case(cid)
 
@@ -307,7 +352,15 @@ class DecisionIn(BaseModel):
 
 
 @app.post("/api/tasks/{task_id}/decision")
-def decision(task_id: str, body: DecisionIn):
+def decision(task_id: str, body: DecisionIn, request: Request):
+    user = auth.current_user(request)
+    if user:
+        task = q1("SELECT checkpoint FROM human_tasks WHERE id=%s", (task_id,))
+        if task is None:
+            raise HTTPException(404, "Task not found")
+        auth.require_checkpoint(user, task["checkpoint"])
+        body.approver = user["name"]
+        body.role = {"quality": "returns_assessor", "admin": body.role or "returns_operations"}.get(user["role"], user["role"])
     if body.decision not in ("approve", "amend", "reject"):
         raise HTTPException(400, "decision must be approve, amend or reject")
     if body.route and body.route not in ("resale", "repair", "supplier_return", "recycle"):
@@ -354,7 +407,10 @@ def validation_run():
 
 
 @app.post("/api/demo/reset")
-def demo_reset():
+def demo_reset(request: Request):
+    user = auth.current_user(request)
+    if user and user["role"] != "admin":
+        raise HTTPException(403, "Only the platform admin can reset demo data")
     ids = [r["id"] for r in q("SELECT id FROM returns WHERE NOT is_seed")]
     if ids:
         execute("DELETE FROM audit_events WHERE return_id = ANY(%s)", (ids,))
