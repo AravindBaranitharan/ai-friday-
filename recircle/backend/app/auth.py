@@ -60,6 +60,13 @@ DEMO_USERS: list[dict] = [
      "stakeholder": "Suppliers / vendors", "description": "Views supplier-return evidence. Read-only.", "home": "/returns"},
     {"username": "admin", "password": "Admin@2026", "name": "Platform Admin", "role": "admin",
      "stakeholder": "AI platform / IT", "description": "Maintains agents, data and demo resets; can act on every checkpoint.", "home": "/"},
+    # v1.2 partner accounts (read-only; partner insights over the MCP audience mapped from the role)
+    {"username": "logistics", "password": "Logistics@2026", "name": "Swift Reverse Logistics (3PL)", "role": "logistics",
+     "stakeholder": "Reverse-logistics partner (3PL)", "description": "Views reverse-logistics pipeline and return volumes (MCP audience 3pl). Read-only.", "home": "/partners"},
+    {"username": "insurer", "password": "Insurer@2026", "name": "Suraksha General Insurance", "role": "insurer",
+     "stakeholder": "Insurer", "description": "Views insurance exposure and disposition economics (MCP audience insurer). Read-only.", "home": "/partners"},
+    {"username": "regulator", "password": "Regulator@2026", "name": "Consumer Product Safety Desk", "role": "regulator",
+     "stakeholder": "Regulator", "description": "Views compliance report and return rates (MCP audience regulator). Read-only.", "home": "/partners"},
 ]
 
 _BY_USERNAME = {u["username"]: u for u in DEMO_USERS}

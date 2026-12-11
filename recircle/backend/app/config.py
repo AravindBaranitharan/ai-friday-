@@ -11,8 +11,12 @@ DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://recircle:recircle@localho
 LLM_BASE_URL = os.getenv("LLM_BASE_URL") or None
 LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
 LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
-LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", "gpt-4o")
-EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-3-small")
+LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", "gpt-4.1")
+EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-3-small")  # optional: local hashed embedding without a key
+# v1.2 ops (Stream B): second-family reviewer, retries/backoff, output budget per call
+REVIEW_MODEL = os.getenv("REVIEW_MODEL", "deepseek-v4-flash")
+LLM_RETRY_BACKOFF = [float(x) for x in os.getenv("LLM_RETRY_BACKOFF", "2,8").split(",") if x.strip()]
+LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "800"))
 LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "20"))
 SSE_STEP_DELAY = float(os.getenv("SSE_STEP_DELAY", "0.5"))
 BUDGET_LIMIT_USD = 50.0

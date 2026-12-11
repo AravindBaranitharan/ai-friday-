@@ -14,7 +14,10 @@ export type UserRole =
   | "customer_service"
   | "customer"
   | "supplier"
-  | "admin";
+  | "admin"
+  | "logistics"
+  | "insurer"
+  | "regulator";
 
 export interface User {
   username: string;
@@ -59,7 +62,25 @@ export const USER_ROLE_LABEL: Record<UserRole, string> = {
   customer: "Customer",
   supplier: "Supplier",
   admin: "Administrator",
+  logistics: "Logistics partner (3PL)",
+  insurer: "Insurer",
+  regulator: "Regulator",
 };
+
+/** External partner roles (v1.2): read-only, limited to /partners. */
+export const PARTNER_ROLES: UserRole[] = ["logistics", "insurer", "regulator"];
+/** Retailer roles that may also use Partner insights (retailer audience). */
+export const RETAILER_PARTNER_VIEW: UserRole[] = ["leadership", "returns_operations", "merchandising", "admin"];
+/** Roles that see the platform pages (knowledge, data platform, model operations). */
+export const PLATFORM_ROLES: UserRole[] = ["admin", "leadership", "returns_operations"];
+
+export function isPartnerRole(role: UserRole | string | null | undefined): boolean {
+  return !!role && (PARTNER_ROLES as string[]).includes(role);
+}
+
+export function isPartnerPath(pathname: string) {
+  return pathname === "/partners" || pathname.startsWith("/partners/");
+}
 
 /** Who may decide each checkpoint (mirrors backend/app/auth.py). */
 export const CHECKPOINT_APPROVERS: Record<Checkpoint, string> = {
@@ -69,7 +90,7 @@ export const CHECKPOINT_APPROVERS: Record<Checkpoint, string> = {
   "HC-DISPUTE": "a customer service approver",
 };
 
-export const READ_ONLY_ROLES: UserRole[] = ["leadership", "supplier"];
+export const READ_ONLY_ROLES: UserRole[] = ["leadership", "supplier", "logistics", "insurer", "regulator"];
 
 function parseSession(raw: string | null): Session | null {
   if (!raw) return null;
@@ -175,5 +196,6 @@ export function isCustomerPath(pathname: string) {
 export function safeNext(next: string | null | undefined, user: User): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/login")) return user.home || "/";
   if (user.role === "customer" && !isCustomerPath(next.split("?")[0])) return user.home || "/my-returns";
+  if (isPartnerRole(user.role) && !isPartnerPath(next.split("?")[0])) return "/partners";
   return next;
 }

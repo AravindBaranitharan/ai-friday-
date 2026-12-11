@@ -19,9 +19,16 @@ def search(question: str, category: str | None = None, k: int = 4) -> list[dict]
     return rows[:k]
 
 
-def answer(question: str, category: str | None = None) -> dict:
-    hits = search(question, category)
-    citations = [{"id": h["id"], "title": h["title"], "version": h["version"], "excerpt": h["text"][:220], "score": h["score"]} for h in hits]
+def answer(question: str, category: str | None = None, asset_types: list[str] | None = None) -> dict:
+    # v1.2: search the knowledge assets (all six types by default) when they are vectorised;
+    # otherwise fall back to the policy clauses. Citations gain asset_id / asset_type.
+    from . import knowledge
+    if knowledge.available():
+        hits = knowledge.search(question, category, asset_types, k=4)
+    else:
+        hits = [h | {"asset_id": "KA-RET-POLICY", "asset_type": "return_policy"} for h in search(question, category)]
+    citations = [{"id": h["id"], "title": h["title"], "version": h["version"], "excerpt": h["text"][:220], "score": h["score"],
+                  "asset_id": h["asset_id"], "asset_type": h["asset_type"]} for h in hits]
     if not hits:
         return {"answer": "No approved policy covers this question; hold the case for returns operations [POL-GEN-004].", "citations": [], "mode": llm.mode()}
     # Extractive fallback: the most relevant sentences from the top clauses, each with its citation.

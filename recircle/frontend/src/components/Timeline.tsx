@@ -31,7 +31,10 @@ export default function Timeline({
   error?: string | null;
 }) {
   const orch = steps.find((s) => s.agent === "orchestrator");
-  const workers = steps.filter((s) => s.agent !== "orchestrator" && s.agent !== "recovery_routing" && s.agent !== "customer_experience");
+  const assurance = steps.find((s) => s.agent === "decision_assurance");
+  const workers = steps.filter(
+    (s) => s.agent !== "orchestrator" && s.agent !== "decision_assurance" && s.agent !== "recovery_routing" && s.agent !== "customer_experience",
+  );
   const after = steps.filter((s) => s.agent === "recovery_routing" || s.agent === "customer_experience");
   const orchState: StepState = orch?.state ?? (live ? "running" : "pending");
   return (
@@ -68,6 +71,17 @@ export default function Timeline({
           <li className="relative">
             <span className={`absolute -left-[21px] top-5 h-3 w-3 rounded-full border-2 ${orch.state === "done" ? "border-charcoal bg-charcoal" : "border-tcs-blue bg-white"}`} aria-hidden />
             <AgentCard agent="orchestrator" title={orch.title} step={orch.step} state={orch.state} run={orch.run} />
+          </li>
+        ) : null}
+        {assurance && assurance.state !== "pending" ? (
+          <li className="relative">
+            <span
+              className={`absolute -left-[21px] top-5 h-3 w-3 rounded-full border-2 ${
+                assurance.state === "done" ? "border-charcoal bg-white" : assurance.state === "running" ? "border-tcs-blue bg-white" : "border-border-dark bg-mist"
+              }`}
+              aria-hidden
+            />
+            <AgentCard agent="decision_assurance" title={assurance.title} step={assurance.step} state={assurance.state} run={assurance.run} />
           </li>
         ) : null}
         {checkpoints.length ? (

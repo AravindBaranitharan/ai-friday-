@@ -10,14 +10,15 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from .. import llm
+from .. import ledger, llm
 
 PROMPTS = Path(__file__).parent / "prompts"
 
 
 @lru_cache(maxsize=None)
 def prompt(agent_id: str) -> str:
-    return (PROMPTS / f"{agent_id}.md").read_text()
+    """Template body of the agent's prompt (front matter id/version stripped; see ledger.catalogue)."""
+    return ledger.parse_prompt((PROMPTS / f"{agent_id}.md").read_text())[1]
 
 
 @dataclass
@@ -28,12 +29,14 @@ class AgentResult:
 
 
 def invoke(agent_id: str, payload: dict, fallback: dict, guard, force_fallback: bool = False, model: str | None = None):
-    raw, meta = llm.call_json(prompt(agent_id), payload, fallback, model=model, force_fallback=force_fallback)
+    """Governed, ledgered LLM call (llm.call_json) followed by the agent's guard.
+    meta.mode is "live", "fallback" or "budget_blocked"; only live output reaches the guard."""
+    raw, meta = llm.call_json(prompt(agent_id), payload, fallback, model=model, force_fallback=force_fallback, agent=agent_id)
     if meta.mode == "live":
         try:
             out = guard(raw, fallback)
         except Exception as exc:  # malformed model output -> deterministic fallback, labelled as such
-            out, meta.mode, meta.error = fallback, "fallback", f"guard rejected output: {exc}"
+            out, meta.mode, meta.error, meta.schema_ok = fallback, "fallback", f"guard rejected output: {exc}", False
     else:
         out = fallback
     return out, meta

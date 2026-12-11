@@ -3,14 +3,16 @@ non-streaming /assess endpoint, so both paths execute identical logic.
 
 Step order: 1 customer_order, 2 router, 3 product_inspection, 4 safety_compliance,
 5 recovery_value (skipped on specialist path with quarantine), 6 orchestrator,
-then on DA-01 auto-approval 7 recovery_routing and 8 customer_experience.
+7 decision_assurance (v1.2, G7: deterministic checks + optional second-family review;
+a failure raises HC-CONDITION and blocks DA-01), then on DA-01 auto-approval
+8 recovery_routing and 9 customer_experience.
 """
 from __future__ import annotations
 
 import time
 from datetime import timedelta
 
-from . import llm
+from . import assurance, ledger, llm
 from .agents import (customer_experience, customer_order, orchestrator, product_inspection, recovery_routing,
                      recovery_value, safety_compliance)
 from .cases import build_facts, get_case, now, task_rows
@@ -94,7 +96,12 @@ def create_task(case_id: str, version: int, cp: dict) -> dict:
 # ------------------------------------------------------------------ main workflow
 
 def run(case_id: str, *, delay: float | None = None, force_fallback: bool = False):
-    """Generator of SSE event dicts. Pauses between steps only in fallback mode."""
+    """Generator of SSE event dicts. Pauses between steps only in fallback mode.
+    Every step runs with the case id bound so each agent call's prompt-ledger row carries it."""
+    return ledger.bound(case_id, _run(case_id, delay=delay, force_fallback=force_fallback))
+
+
+def _run(case_id: str, *, delay: float | None = None, force_fallback: bool = False):
     if delay is None:
         delay = SSE_STEP_DELAY if (force_fallback or llm.mode() == "fallback") else 0.0
 
@@ -116,6 +123,7 @@ def run(case_id: str, *, delay: float | None = None, force_fallback: bool = Fals
         audit.log(case_id, "orchestrator", "system", "tasks_superseded", {"task_ids": [t["id"] for t in superseded]})
     execute("DELETE FROM agent_runs WHERE return_id=%s AND case_version=%s", (case_id, version))
     execute("DELETE FROM route_valuations WHERE return_id=%s", (case_id,))
+    execute("UPDATE returns SET assurance=NULL WHERE id=%s", (case_id,))
     set_status(case_id, "evaluating")
     audit.log(case_id, "orchestrator", "agent", "workflow_started", {"case_version": version, "mode": "fallback" if force_fallback else llm.mode()})
 
@@ -194,6 +202,23 @@ def run(case_id: str, *, delay: float | None = None, force_fallback: bool = Fals
     rec = orc["recommendation"]
     execute("UPDATE returns SET recommendation=%s, proposed_route=%s WHERE id=%s", (J(rec) if rec else None, rec["route"] if rec else None, case_id))
     yield {"type": "agent_done", "agent": "orchestrator", "run": save_run(case_id, version, "orchestrator", 6, orchestrator.TITLE, res.summary, orc, res.meta)}
+    pause()
+
+    # 7 Decision assurance (G7): independent checks of the orchestrator's decision
+    yield {"type": "agent_start", "agent": assurance.AGENT_ID, "title": assurance.TITLE, "step": 7}
+    time.sleep(delay * 0.6)  # let the UI show the agent as working
+    res = assurance.run(f, insp, safety, valuations, orc, force_fallback)
+    asr = res.output
+    execute("UPDATE returns SET assurance=%s WHERE id=%s", (J(asr), case_id))
+    audit.log(case_id, assurance.AGENT_ID, "agent", "assurance_" + ("passed" if asr["passed"] else "failed"),
+              {"checks": [c["id"] for c in asr["checks"] if not c["passed"]], "reviewer": asr["reviewer"]})
+    yield {"type": "agent_done", "agent": assurance.AGENT_ID, "run": save_run(case_id, version, assurance.AGENT_ID, 7, assurance.TITLE, res.summary, asr, res.meta)}
+    if not asr["passed"]:
+        if "HC-CONDITION" not in orc["checkpoints"]:
+            orc["checkpoints_detail"].append({"checkpoint": "HC-CONDITION", "role": "returns_assessor", "reason": assurance.failure_reason(asr)[:500]})
+            orc["checkpoints"].append("HC-CONDITION")
+        if orc["next_status"] == "approved":  # no delegated authority on a failed assurance check
+            orc["next_status"], orc["auto_approved"], orc["delegated_authority"] = "awaiting_approval", False, None
 
     for cp in orc["checkpoints_detail"]:
         yield {"type": "checkpoint", "task": create_task(case_id, version, cp)}
@@ -203,11 +228,11 @@ def run(case_id: str, *, delay: float | None = None, force_fallback: bool = Fals
         set_status(case_id, "awaiting_evidence")
         yield {"type": "status", "status": "awaiting_evidence"}
         pause()
-        yield {"type": "agent_start", "agent": "customer_experience", "title": customer_experience.TITLE, "step": 8}
+        yield {"type": "agent_start", "agent": "customer_experience", "title": customer_experience.TITLE, "step": 9}
         time.sleep(delay * 0.6)  # let the UI show the agent as working
         res = customer_experience.run("evidence_request", f, f["refund"], insp["evidence_request"], force_fallback=force_fallback)
         save_message(case_id, res.output["message"])
-        yield {"type": "agent_done", "agent": "customer_experience", "run": save_run(case_id, version, "customer_experience", 8, customer_experience.TITLE, res.summary, res.output, res.meta)}
+        yield {"type": "agent_done", "agent": "customer_experience", "run": save_run(case_id, version, "customer_experience", 9, customer_experience.TITLE, res.summary, res.output, res.meta)}
     elif status == "approved":
         aid = next_id("APR")
         execute("""INSERT INTO approvals(id, return_id, task_id, checkpoint, role, approver, decision, route, grade, reason, ai_proposed_route, overrode_ai, case_version)
@@ -226,6 +251,10 @@ def run(case_id: str, *, delay: float | None = None, force_fallback: bool = Fals
 
 def finalize(case_id: str, route: str, *, f: dict | None = None, delay: float = 0.0, force_fallback: bool = False):
     """Execute the approved route (simulated) and notify the customer. Yields SSE-style events."""
+    return ledger.bound(case_id, _finalize(case_id, route, f=f, delay=delay, force_fallback=force_fallback))
+
+
+def _finalize(case_id: str, route: str, *, f: dict | None = None, delay: float = 0.0, force_fallback: bool = False):
     f = f or build_facts(case_id)
     if "refund" not in f:
         f["refund"] = upsert_refund(case_id, f)
@@ -235,13 +264,13 @@ def finalize(case_id: str, route: str, *, f: dict | None = None, delay: float = 
     set_status(case_id, "executing", final_route=route)
     yield {"type": "status", "status": "executing"}
 
-    yield {"type": "agent_start", "agent": "recovery_routing", "title": recovery_routing.TITLE, "step": 7}
+    yield {"type": "agent_start", "agent": "recovery_routing", "title": recovery_routing.TITLE, "step": 8}
     time.sleep(delay * 0.6)  # let the UI show the agent as working
     res = recovery_routing.run(case_id, route, loc, f, force_fallback)
     for a in res.output["actions"]:
         audit.log(case_id, a["system"], "system", "action_simulated", a)
     execute("UPDATE returns SET execution=%s WHERE id=%s", (J({"route": route, "actions": res.output["actions"]}), case_id))
-    yield {"type": "agent_done", "agent": "recovery_routing", "run": save_run(case_id, version, "recovery_routing", 7, recovery_routing.TITLE, res.summary, res.output, res.meta)}
+    yield {"type": "agent_done", "agent": "recovery_routing", "run": save_run(case_id, version, "recovery_routing", 8, recovery_routing.TITLE, res.summary, res.output, res.meta)}
     if delay:
         time.sleep(delay)
 
@@ -250,11 +279,11 @@ def finalize(case_id: str, route: str, *, f: dict | None = None, delay: float = 
         execute("UPDATE refund_cases SET status='issued', note=note || ' Issued on case closure.' WHERE return_id=%s", (case_id,))
         audit.log(case_id, "refund_policy", "system", "refund_issued", {"amount": refund["amount"], "policy_ref": "POL-REF-003"})
         refund = q1("SELECT * FROM refund_cases WHERE return_id=%s", (case_id,))
-    yield {"type": "agent_start", "agent": "customer_experience", "title": customer_experience.TITLE, "step": 8}
+    yield {"type": "agent_start", "agent": "customer_experience", "title": customer_experience.TITLE, "step": 9}
     time.sleep(delay * 0.6)  # let the UI show the agent as working
     res = customer_experience.run("completion", f, refund, route=route, force_fallback=force_fallback)
     save_message(case_id, res.output["message"])
-    yield {"type": "agent_done", "agent": "customer_experience", "run": save_run(case_id, version, "customer_experience", 8, customer_experience.TITLE, res.summary, res.output, res.meta)}
+    yield {"type": "agent_done", "agent": "customer_experience", "run": save_run(case_id, version, "customer_experience", 9, customer_experience.TITLE, res.summary, res.output, res.meta)}
     set_status(case_id, "completed", decided_at=now())
     yield {"type": "status", "status": "completed"}
 

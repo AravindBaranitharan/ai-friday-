@@ -120,6 +120,7 @@ export const AGENT_LABEL: Record<AgentId, string> = {
   router: "Product/return router",
   safety_gate: "Safety gate",
   refund_policy: "Refund policy service",
+  decision_assurance: "Decision Assurance Check",
 };
 
 export function label<T extends string>(map: Record<T, string>, v: T | null | undefined): string {
@@ -136,4 +137,46 @@ export function humanize(s: string | null | undefined): string {
 export function isPast(s: string | null | undefined): boolean {
   if (!s) return false;
   return new Date(s).getTime() < Date.now();
+}
+
+/* v1.2 knowledge assets. Labels by asset id (stable) with a type fallback. */
+export const ASSET_ID_LABEL: Record<string, string> = {
+  "KA-RET-POLICY": "Return-policy handbook",
+  "KA-RET-INVOICE-BANDS": "Invoice value bands",
+  "KA-RET-RL-CONTRACTS": "Reverse-logistics contracts",
+  "KA-RET-SHIP-INSURANCE": "Shipping insurance",
+  "KA-RET-LOSS-INSURANCE": "Post-return loss insurance",
+  "KA-VOICE-INBOX": "Customer voice inbox",
+};
+
+export function assetTypeLabel(type: string | null | undefined): string {
+  if (!type) return "–";
+  return ASSET_ID_LABEL[type] ?? humanize(type);
+}
+
+export const AUDIENCE_LABEL: Record<string, string> = {
+  retailer: "Retailer",
+  "3pl": "Reverse-logistics partner (3PL)",
+  insurer: "Insurer",
+  regulator: "Regulator",
+};
+
+export const INGEST_MODE_LABEL: Record<string, string> = {
+  sample_1m: "Sample, 1 month",
+  historic_1y: "Historic, 12 months",
+  microbatch_nrt: "Micro-batch, near real time",
+};
+
+export function shortHash(h: string | null | undefined, n = 12): string {
+  if (!h) return "–";
+  return h.length > n ? `${h.slice(0, n)}…` : h;
+}
+
+export function durationLabel(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start || !end) return "–";
+  const ms = new Date(end).getTime() - new Date(start).getTime();
+  if (Number.isNaN(ms) || ms < 0) return "–";
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${Math.round(ms / 60000)} min`;
 }

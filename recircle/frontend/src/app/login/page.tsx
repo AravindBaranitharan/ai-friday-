@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { safeNext, useAuth, USER_ROLE_LABEL, type DemoUser } from "@/lib/auth";
@@ -46,6 +46,18 @@ export default function LoginPage() {
     for (const d of demo.data ?? []) m.set(d.stakeholder, [...(m.get(d.stakeholder) ?? []), d]);
     return [...m.entries()];
   }, [demo.data]);
+
+  // Development only: /login?as=<username> signs in with that demo account (used for headless screenshots).
+  const autoRef = useRef(false);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" || autoRef.current || !demo.data || (ready && user)) return;
+    const as = new URLSearchParams(window.location.search).get("as");
+    const d = as ? demo.data.find((x) => x.username === as) : undefined;
+    if (!d) return;
+    autoRef.current = true;
+    Promise.resolve().then(() => signIn(d.username, d.password));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo.data, ready, user]);
 
   const fill = (d: DemoUser) => {
     setUsername(d.username);

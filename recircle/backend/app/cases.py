@@ -137,6 +137,7 @@ def get_case(case_id: str) -> dict | None:
                                      net_value, carbon_saved_kg, workings, rank FROM route_valuations WHERE return_id=%s
                               ORDER BY rank NULLS LAST, route""", (case_id,))
     case["recommendation"] = r["recommendation"]
+    case["assurance"] = r.get("assurance")  # v1.2 G7 decision assurance (null before the check runs)
     case["agent_runs"] = q("""SELECT id, agent, step, title, summary, output, mode, model, tokens_in, tokens_out, latency_ms, cost_usd, started_at, case_version
                               FROM agent_runs WHERE return_id=%s AND case_version=%s ORDER BY step, started_at""", (case_id, r["case_version"]))
     case["tasks"] = task_rows("t.return_id=%s", (case_id,), True)

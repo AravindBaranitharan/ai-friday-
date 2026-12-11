@@ -25,10 +25,11 @@ export type AgentId =
   | "customer_experience"
   | "router"
   | "safety_gate"
-  | "refund_policy";
+  | "refund_policy"
+  | "decision_assurance";
 export type Checkpoint = "HC-CONDITION" | "HC-SAFETY" | "HC-DISPOSITION" | "HC-DISPUTE";
 export type Role = "returns_assessor" | "product_safety" | "merchandising" | "returns_operations" | "customer_service";
-export type Mode = "live" | "fallback" | "deterministic";
+export type Mode = "live" | "fallback" | "deterministic" | "budget_blocked";
 
 export const ROUTES: Route[] = ["resale", "repair", "supplier_return", "recycle"];
 export const CATEGORIES: Category[] = ["apparel", "small_electronics", "homeware", "personal_care"];
@@ -289,6 +290,23 @@ export interface ReturnCase extends ReturnCaseSummary {
   messages: Message[];
   execution: { route: Route; actions: ExecutionAction[] } | null;
   audit: AuditEvent[];
+  /** v1.2 (G7): null until the assurance step has run. Optional so older payloads still type-check. */
+  assurance?: Assurance | null;
+}
+
+export interface AssuranceCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface Assurance {
+  passed: boolean;
+  checks: AssuranceCheck[];
+  reviewer: { model: string; family: string; agrees: boolean; note: string } | null;
+  /** Why the reviewer did not run (fallback mode, same family). */
+  reviewer_note?: string | null;
 }
 
 export interface Health {
@@ -376,9 +394,19 @@ export interface DecisionBody {
   test_result?: { passed: boolean; notes: string };
 }
 
+export interface PolicyCitation {
+  id: string;
+  title: string;
+  version: string;
+  excerpt: string;
+  score: number;
+  asset_id?: string;
+  asset_type?: string;
+}
+
 export interface PolicyAnswer {
   answer: string;
-  citations: { id: string; title: string; version: string; excerpt: string; score: number }[];
+  citations: PolicyCitation[];
   mode: Mode;
 }
 
@@ -438,3 +466,188 @@ export type RunEvent =
   | { type: "status"; status: CaseStatus }
   | { type: "complete"; case: ReturnCase }
   | { type: "error"; message: string };
+
+/* ---------- v1.2 gap closure (BUILD_PLAN_GAP_CLOSURE.md G1–G8) ---------- */
+
+export type Audience = "retailer" | "3pl" | "insurer" | "regulator";
+export const AUDIENCES: Audience[] = ["retailer", "3pl", "insurer", "regulator"];
+
+export interface ToolSchemaProp {
+  type?: string;
+  enum?: string[];
+  minimum?: number;
+  maximum?: number;
+  default?: string | number;
+}
+
+export interface PartnerTool {
+  name: string;
+  description: string;
+  available: boolean;
+  audiences?: string[];
+  inputSchema?: { type?: string; properties?: Record<string, ToolSchemaProp> };
+}
+
+export interface PartnerTools {
+  audience: Audience | string;
+  tools: PartnerTool[];
+}
+
+export interface PartnerCallResult {
+  audience: Audience | string;
+  tool: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  result: any;
+}
+
+export type KnowledgeStatus = "queued" | "generated" | "vectorised";
+
+export interface KnowledgeAsset {
+  id: string;
+  type: string;
+  title: string;
+  version: string;
+  status: KnowledgeStatus | string;
+  source: string;
+  chunk_count: number;
+  created_at: string;
+  vectorised_at: string | null;
+  description?: string;
+  vectorised_chunks?: number;
+  embedding_space?: string;
+  generated_at?: string | null;
+}
+
+export interface KnowledgeChunk {
+  id?: number | string;
+  seq: number;
+  text: string;
+  batch_id?: string | null;
+  ref?: string;
+  title?: string;
+  category?: string;
+  vectorised?: boolean;
+}
+
+export interface KnowledgeAssetDetail extends KnowledgeAsset {
+  chunks: KnowledgeChunk[];
+}
+
+export interface KnowledgeHit {
+  id?: string;
+  chunk_id?: string;
+  category?: string;
+  asset_id: string;
+  asset_type?: string;
+  title?: string;
+  seq?: number;
+  text: string;
+  score: number;
+}
+
+export type IngestMode = "sample_1m" | "historic_1y" | "microbatch_nrt";
+
+export interface IngestBatch {
+  batch_id: string;
+  mode: IngestMode | string;
+  status: string;
+  source: string;
+  rows_staged: number;
+  rows_published: number;
+  rows_rejected: number;
+  started_at: string;
+  finished_at: string | null;
+  sha1: string;
+  duration_ms?: number;
+  triggered_by?: string;
+  window_start?: string;
+  window_end?: string;
+}
+
+export interface StagedRow {
+  id: number | string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  payload: Record<string, any>;
+  valid: boolean;
+  error: string | null;
+}
+
+export interface IngestBatchDetail extends IngestBatch {
+  staged_sample?: StagedRow[];
+  rejected_rows?: StagedRow[];
+  /** plan name; the API returns rejected_rows */
+  rejected_sample?: StagedRow[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  lineage?: Record<string, any>;
+}
+
+export interface BudgetEnvelope {
+  name: string;
+  limit_usd: number;
+  spent_usd: number;
+  remaining_usd: number;
+  spendable: boolean;
+}
+
+export interface BlockedCall {
+  ts?: string;
+  agent?: string;
+  envelope?: string;
+  estimate_usd?: number;
+  reason?: string;
+  blocked_reason?: string;
+  return_id?: string | null;
+}
+
+export interface OpsBudget {
+  limit_usd: number;
+  spent_usd?: number;
+  safety_factor?: number;
+  envelopes: BudgetEnvelope[];
+  blocked_calls: number | BlockedCall[];
+  recent_blocked?: BlockedCall[];
+}
+
+export interface LedgerRow {
+  id: number | string;
+  ts: string;
+  return_id: string | null;
+  agent: string;
+  prompt_id: string | null;
+  prompt_version: string | null;
+  template_sha256: string | null;
+  git_commit: string | null;
+  model: string | null;
+  model_family: string | null;
+  mode: Mode | string;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  latency_ms: number;
+  retries: number;
+  schema_ok: boolean | null;
+  repaired: boolean | null;
+  envelope: string | null;
+  blocked_reason: string | null;
+  error?: string | null;
+}
+
+export interface PromptEntry {
+  id: string;
+  version: string;
+  sha256: string;
+  agent: string;
+  path: string;
+  text: string;
+}
+
+export type DoctorStatus = "pass" | "warn" | "fail" | "skip";
+
+export interface DoctorReport {
+  mode: string;
+  base_url_set: boolean;
+  key_set: boolean;
+  models?: Record<string, string>;
+  families?: Record<string, string>;
+  checks: { id: string; label: string; status: DoctorStatus | string; detail: string }[];
+}

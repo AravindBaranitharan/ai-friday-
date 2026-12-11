@@ -15,8 +15,13 @@ One account per D1 stakeholder group. Passwords are hardcoded in `backend/app/au
 | Customers | Kabir Das (CUS-00032, owns the jacket scenario order) | `customer` | `Customer@2026` | Nothing; tracks and disputes own returns | My returns |
 | Suppliers / vendors | Ludhiana Outerwear Pvt Ltd | `supplier` | `Supplier@2026` | Nothing (read-only) | Cases |
 | AI platform / IT | Platform Admin | `admin` | `Admin@2026` | All checkpoints; demo reset | Overview |
+| Reverse-logistics partner (3PL) | Swift Reverse Logistics (3PL) | `logistics` | `Logistics@2026` | Nothing (read-only); MCP audience `3pl` | Partner insights |
+| Insurer | Suraksha General Insurance | `insurer` | `Insurer@2026` | Nothing (read-only); MCP audience `insurer` | Partner insights |
+| Regulator | Consumer Product Safety Desk | `regulator` | `Regulator@2026` | Nothing (read-only); MCP audience `regulator` | Partner insights |
 
 ## How sign-in is enforced
+
+- Partner accounts (3PL, insurer, regulator) and the retailer roles (leadership, returns operations, merchandising, admin) get an MCP audience from their role. Tools outside the audience are refused with JSON-RPC error -32003. See `backend/app/partners/README.md`.
 
 - `POST /api/auth/login` checks the username and password and returns a signed token (HMAC-SHA256, valid 8 hours).
 - With a token, the approver name and role on every decision come from the token, not the form. A user who is not authorised for a checkpoint gets HTTP 403, for example "Sneha Kulkarni (Product safety) is not authorised to decide HC-DISPOSITION".

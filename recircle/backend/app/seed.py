@@ -376,11 +376,15 @@ def main():
     t = time.time()
     with pool.connection() as conn:
         conn.execute((Path(__file__).parent / "schema.sql").read_text())
+    from .ledger import ensure_schema  # v1.2 ops DDL (prompt_ledger, returns.assurance)
+    ensure_schema()
     customer_ids, products, keys = build_reference()
     build_orders(customer_ids, products, keys)
     build_embeddings()
     build_history()
     execute("UPDATE returns SET is_seed=true")
+    from . import seed_v12_data  # v1.2 Stream A: knowledge assets + initial ingest (idempotent)
+    seed_v12_data.main(force=True)
     counts = {t_: q1(f"SELECT count(*)::int AS n FROM {t_}")["n"] for t_ in ("stores", "customers", "suppliers", "products", "orders", "order_lines", "returns", "policies", "agent_runs", "approvals", "human_tasks")}
     print("seeded", counts, f"in {time.time() - t:.1f}s")
 

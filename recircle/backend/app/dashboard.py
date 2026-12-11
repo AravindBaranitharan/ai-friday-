@@ -59,7 +59,7 @@ def build() -> dict:
                                  avg(CASE WHEN r.evidence_complete THEN 1 ELSE 0 END)::float AS ev
                                  {base.replace('WHERE', 'JOIN stores s ON s.id=r.store_id WHERE')} GROUP BY 1,2 ORDER BY 3 DESC""")]
     mu = q1("""SELECT count(*)::int AS calls, coalesce(sum(tokens_in+tokens_out),0)::int AS tokens, coalesce(sum(cost_usd),0)::float AS cost,
-                      sum(CASE WHEN mode='live' THEN 1 ELSE 0 END)::int AS live, sum(CASE WHEN mode='fallback' THEN 1 ELSE 0 END)::int AS fb
+                      sum(CASE WHEN mode='live' THEN 1 ELSE 0 END)::int AS live, sum(CASE WHEN mode IN ('fallback','budget_blocked') THEN 1 ELSE 0 END)::int AS fb
                FROM agent_runs WHERE mode <> 'deterministic'""")
     roles = {k: 0 for k in ("returns_assessor", "product_safety", "merchandising", "returns_operations", "customer_service")}
     for row in q("SELECT t.role, count(*)::int AS n FROM human_tasks t JOIN returns r ON r.id=t.return_id WHERE t.status='open' AND NOT r.is_validation GROUP BY 1"):

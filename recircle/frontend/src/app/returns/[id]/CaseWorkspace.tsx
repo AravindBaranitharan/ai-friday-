@@ -33,10 +33,11 @@ import Money from "@/components/Money";
 import ProductImage from "@/components/ProductImage";
 import Timeline, { BASE_STEPS, type TimelineStep } from "@/components/Timeline";
 import DecisionForm from "@/components/DecisionForm";
+import AssurancePanel from "@/components/AssurancePanel";
 import { READ_ONLY_ROLES, useAuth } from "@/lib/auth";
 import { ErrorState, LoadingBlock, Skeleton } from "@/components/States";
 
-const ORDER: AgentId[] = [...BASE_STEPS, "orchestrator", "recovery_routing", "customer_experience"];
+const ORDER: AgentId[] = [...BASE_STEPS, "orchestrator", "decision_assurance", "recovery_routing", "customer_experience"];
 
 function stepsFromRuns(c: ReturnCase): TimelineStep[] {
   const runs = [...(c.agent_runs ?? [])].sort((a, b) => a.step - b.step || (a.started_at ?? "").localeCompare(b.started_at ?? ""));
@@ -137,6 +138,7 @@ export default function CaseWorkspace() {
     setSteps([
       ...BASE_STEPS.map((a, i) => ({ agent: a, step: i + 1, state: "pending" as const })),
       { agent: "orchestrator", step: 6, state: "pending" as const },
+      { agent: "decision_assurance", step: 7, title: "Decision Assurance Check", state: "pending" as const },
     ]);
     const es = new EventSource(api.runUrl(id));
     esRef.current = es;
@@ -505,6 +507,9 @@ function Passport({
           {rv.explanation ? <p className="mt-4 text-[14px] leading-[21px]">{rv.explanation}</p> : null}
         </Section>
       ) : null}
+
+      {/* Decision assurance (v1.2, G7) */}
+      <AssurancePanel assurance={c.assurance} run={latest("decision_assurance")} />
 
       {/* Checkpoints */}
       {(c.tasks ?? []).length ? (

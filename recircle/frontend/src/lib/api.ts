@@ -6,6 +6,18 @@ import type {
   CustomerProfile,
   Dashboard,
   DecisionBody,
+  DoctorReport,
+  IngestBatch,
+  IngestBatchDetail,
+  IngestMode,
+  KnowledgeAsset,
+  KnowledgeAssetDetail,
+  KnowledgeHit,
+  LedgerRow,
+  OpsBudget,
+  PartnerCallResult,
+  PartnerTools,
+  PromptEntry,
   Evidence,
   Health,
   HumanTask,
@@ -130,9 +142,61 @@ export const api = {
   dispute: (id: string, reason: string) => post<ReturnCase>(`/api/returns/${encodeURIComponent(id)}/dispute`, { reason }),
   tasks: (p: { status?: string; role?: string }) => request<HumanTask[]>(`/api/tasks${qs(p)}`),
   decide: (taskId: string, body: DecisionBody) => post<ReturnCase>(`/api/tasks/${encodeURIComponent(taskId)}/decision`, body),
-  ask: (question: string, category?: string) => post<PolicyAnswer>("/api/policy/ask", { question, category: category || undefined }),
+  ask: (question: string, category?: string, assetTypes?: string[]) =>
+    post<PolicyAnswer>("/api/policy/ask", { question, category: category || undefined, asset_types: assetTypes?.length ? assetTypes : undefined }),
   policies: (category?: string) => request<Policy[]>(`/api/policies${qs({ category })}`),
   dashboard: () => request<Dashboard>("/api/dashboard"),
   validate: () => post<ValidationResult>("/api/validation/run"),
   reset: () => post<{ ok: boolean }>("/api/demo/reset"),
+
+  // v1.2 gap closure
+  partnerTools: (audience?: string) => request<PartnerTools>(`/api/partners/tools${qs({ audience })}`),
+  partnerCall: (tool: string, args: Record<string, unknown> = {}, audience?: string) =>
+    post<PartnerCallResult>(`/api/partners/call${qs({ audience })}`, { tool, arguments: args }),
+  knowledgeAssets: () => request<KnowledgeAsset[]>("/api/knowledge/assets"),
+  knowledgeAsset: (id: string) => request<KnowledgeAssetDetail>(`/api/knowledge/assets/${encodeURIComponent(id)}`),
+  vectorise: (id: string) => post<KnowledgeAsset>(`/api/knowledge/assets/${encodeURIComponent(id)}/vectorise`),
+  knowledgeSearch: (q: string, type?: string) => request<KnowledgeHit[] | { results: KnowledgeHit[] }>(`/api/knowledge/search${qs({ q, type })}`),
+  batches: () => request<IngestBatch[]>("/api/data/batches"),
+  batch: (id: string) => request<IngestBatchDetail>(`/api/data/batches/${encodeURIComponent(id)}`),
+  ingest: (mode: IngestMode) => post<IngestBatch[] | { batches: IngestBatch[] }>("/api/data/ingest", { mode }),
+  lineage: (returnId: string) => request<IngestBatch[] | { batches: IngestBatch[] }>(`/api/data/lineage${qs({ return_id: returnId })}`),
+  opsBudget: () => request<OpsBudget>("/api/ops/budget"),
+  ledger: (p: { agent?: string; mode?: string; limit?: number }) => request<LedgerRow[] | { rows: LedgerRow[] }>(`/api/ops/ledger${qs(p)}`),
+  prompts: () => request<PromptEntry[]>("/api/ops/prompts"),
+  doctor: (probe = false) => request<DoctorReport>(`/api/ops/doctor${probe ? "?probe=1" : ""}`),
 };
+
+/** Download an authenticated file (bearer token in the header) through a blob URL. */
+export async function downloadWithAuth(path: string, filename: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { headers: authHeader(), cache: "no-store" });
+  } catch {
+    throw new ApiError(0, `Backend not reachable at ${API_BASE}. Start it with backend/run.sh.`);
+  }
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorised();
+    throw new ApiError(res.status, `${res.status} ${res.statusText}`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Accept either a bare array or an `{ <key>: [...] }` envelope. */
+export function asList<T>(v: T[] | Record<string, unknown> | null | undefined, ...keys: string[]): T[] {
+  if (!v) return [];
+  if (Array.isArray(v)) return v;
+  for (const k of [...keys, "items", "results", "rows", "data"]) {
+    const x = (v as Record<string, unknown>)[k];
+    if (Array.isArray(x)) return x as T[];
+  }
+  return [];
+}

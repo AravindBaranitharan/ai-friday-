@@ -19,9 +19,14 @@ export default function PathBadge({ path }: { path: Path | null | undefined }) {
 
 export function ModeBadge({ mode, dark = false }: { mode: Mode | string | null | undefined; dark?: boolean }) {
   if (!mode) return null;
-  const label = mode === "live" ? "Live AI" : mode === "fallback" ? "Fallback" : mode === "deterministic" ? "Deterministic" : String(mode);
+  const label =
+    mode === "live" ? "Live AI" : mode === "fallback" ? "Fallback" : mode === "deterministic" ? "Deterministic" : mode === "budget_blocked" ? "Budget blocked" : String(mode);
   const cls =
-    mode === "live"
+    mode === "budget_blocked"
+      ? dark
+        ? "border-grey text-white"
+        : "border-charcoal text-charcoal bg-white font-semibold"
+      : mode === "live"
       ? dark
         ? "border-tcs-blue-light text-tcs-blue-light"
         : "border-tcs-blue text-tcs-blue bg-tcs-blue-tint"
@@ -32,5 +37,10 @@ export function ModeBadge({ mode, dark = false }: { mode: Mode | string | null |
         : dark
           ? "border-border-dark text-grey"
           : "border-rule text-secondary bg-white";
-  return <span className={`inline-flex items-center whitespace-nowrap rounded-[4px] border px-1.5 text-[11.5px] leading-[18px] ${cls}`}>{label}</span>;
+  const title = mode === "budget_blocked" ? "The budget governor refused the call before it was sent; the deterministic fallback was used." : undefined;
+  return (
+    <span title={title} className={`inline-flex items-center whitespace-nowrap rounded-[4px] border px-1.5 text-[11.5px] leading-[18px] ${mode === "budget_blocked" ? "border-dashed" : ""} ${cls}`}>
+      {label}
+    </span>
+  );
 }

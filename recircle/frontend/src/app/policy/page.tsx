@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import type { PolicyAnswer } from "@/lib/types";
 import { CATEGORIES } from "@/lib/types";
-import { CATEGORY_LABEL, date, humanize } from "@/lib/format";
+import { CATEGORY_LABEL, assetTypeLabel, date, humanize } from "@/lib/format";
 import PageHeader, { Container } from "@/components/PageHeader";
 import { ModeBadge } from "@/components/PathBadge";
 import { Chip } from "@/components/StatusChip";
@@ -19,6 +19,10 @@ const SUGGESTED = [
   "How do we handle glassware with a chip?",
 ];
 
+function assetLabel(id: string | null | undefined, type: string | null | undefined): string {
+  return id && id.startsWith("KA-") ? assetTypeLabel(id) : assetTypeLabel(type ?? id);
+}
+
 export default function PolicyPage() {
   const [question, setQuestion] = useState("");
   const [category, setCategory] = useState("");
@@ -26,6 +30,11 @@ export default function PolicyPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const policies = useApi(() => api.policies(category || undefined), [category]);
+  // Asset-type filter (v1.2): types come from the knowledge base; empty selection searches every asset.
+  const assets = useApi(() => api.knowledgeAssets().catch(() => []), []);
+  const assetTypes = [...new Map((assets.data ?? []).map((a) => [a.type, a])).values()];
+  const [types, setTypes] = useState<string[]>([]);
+  const toggleType = (t: string) => setTypes((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
   const ask = async (q: string) => {
     if (!q.trim()) return;
@@ -33,7 +42,7 @@ export default function PolicyPage() {
     setBusy(true);
     setErr(null);
     try {
-      const a = await api.ask(q.trim(), category || undefined);
+      const a = await api.ask(q.trim(), category || undefined, types);
       setAnswer({ ...a, q: q.trim() });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -78,6 +87,36 @@ export default function PolicyPage() {
                 {busy ? "Searching policy…" : "Ask"}
               </button>
             </div>
+            {assetTypes.length ? (
+              <fieldset className="grid gap-2">
+                <legend className="field-label mb-2">Search in</legend>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTypes([])}
+                    aria-pressed={!types.length}
+                    className={`rounded-full border px-3 py-1 text-[13px] ${!types.length ? "border-charcoal bg-charcoal text-white" : "border-rule bg-white hover:border-charcoal"}`}
+                  >
+                    All knowledge assets
+                  </button>
+                  {assetTypes.map((a) => {
+                    const on = types.includes(a.type);
+                    return (
+                      <button
+                        type="button"
+                        key={a.type}
+                        onClick={() => toggleType(a.type)}
+                        aria-pressed={on}
+                        title={a.id}
+                        className={`rounded-full border px-3 py-1 text-[13px] ${on ? "border-tcs-blue bg-tcs-blue-tint text-tcs-blue" : "border-rule bg-white hover:border-tcs-blue"}`}
+                      >
+                        {assetLabel(a.id, a.type)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            ) : null}
             <div className="flex flex-wrap gap-2 pt-1">
               {SUGGESTED.map((s) => (
                 <button type="button" key={s} onClick={() => ask(s)} className="rounded-full border border-rule bg-mist px-3 py-1 text-left text-[13px] hover:border-tcs-blue">
@@ -108,10 +147,16 @@ export default function PolicyPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold">{c.id}</span>
                           <Chip>{c.version}</Chip>
+                          {c.asset_type || c.asset_id ? (
+                            <Chip tone="info" title={c.asset_id}>
+                              {assetLabel(c.asset_id, c.asset_type)}
+                            </Chip>
+                          ) : null}
                           <span className="cap ml-auto">Similarity {c.score.toFixed(2)}</span>
                         </div>
                         <p className="mt-1 font-head text-[15px] text-black">{c.title}</p>
                         <p className="mt-1 text-[13px] leading-5 text-secondary">{c.excerpt}</p>
+                        {c.asset_id ? <p className="cap mt-1">Source asset {c.asset_id}</p> : null}
                         <div className="mt-2 h-1 rounded bg-track">
                           <i className="block h-full rounded bg-tcs-blue" style={{ width: `${Math.max(0, Math.min(1, c.score)) * 100}%` }} />
                         </div>

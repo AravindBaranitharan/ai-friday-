@@ -11,6 +11,7 @@ import {
   ScanSearch,
   ShieldCheck,
   Truck,
+  ClipboardCheck,
 } from "lucide-react";
 import type { AgentId, AgentRun } from "@/lib/types";
 import { AGENT_LABEL, num, usd } from "@/lib/format";
@@ -28,6 +29,7 @@ const ICON: Partial<Record<AgentId, typeof Bot>> = {
   recovery_value: IndianRupee,
   recovery_routing: Truck,
   customer_experience: MessageSquare,
+  decision_assurance: ClipboardCheck,
 };
 
 export const DETERMINISTIC: AgentId[] = ["router", "safety_gate", "refund_policy"];

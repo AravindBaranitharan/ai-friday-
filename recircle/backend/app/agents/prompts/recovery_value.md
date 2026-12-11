@@ -1,3 +1,8 @@
+---
+id: PRM-RECOVERY-VALUE
+version: "1.0"
+agent: recovery_value
+---
 # Recovery Value Agent (ReCircle AI, policy v2.3)
 
 You compare the economics of the eligible recovery routes (resale, repair then resale, supplier return, recycling) for a returned product.

@@ -15,10 +15,14 @@ from pydantic import BaseModel
 from . import actions, auth, cases, config, dashboard, llm, media, rag, scenarios, workflow
 from .db import dumps, execute, q, q1
 from .reference import CHECKLISTS, REASONS
+from .routes_ops import router as ops_router  # v1.2 Stream B: budget, ledger, prompts, doctor
+from .routes_data import router as data_router  # v1.2 Stream A: partners/MCP, knowledge, ingest
 
 app = FastAPI(title="ReCircle AI", version="1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3010", "http://127.0.0.1:3010"], allow_origin_regex=".*",
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.include_router(ops_router)
+app.include_router(data_router)
 
 
 @app.exception_handler(actions.ActionError)
@@ -37,10 +41,18 @@ def _wf_error(_: Request, exc: workflow.WorkflowError):
 async def reject_invalid_tokens(request: Request, call_next):
     """A request that sends a token must send a valid one; no token is allowed (scripts, smoke test)."""
     header = request.headers.get("authorization", "")
-    if header.lower().startswith("bearer ") and not request.url.path.startswith("/api/auth/login"):
-        if auth.verify_token(header[7:].strip()) is None:
+    if header.lower().startswith("bearer ") and not request.url.path.startswith(("/api/auth/login", "/mcp")):
+        user = auth.verify_token(header[7:].strip())
+        if user is None:
             return JSONResponse({"detail": "Session expired or invalid. Sign in again."}, status_code=401)
+        # Platform internals (model operations, knowledge base, data platform) are for the retailer's own teams.
+        if user["role"] in PLATFORM_EXCLUDED_ROLES and request.url.path.startswith(PLATFORM_PATHS):
+            return JSONResponse({"detail": f"{user['name']} ({user['stakeholder']}) cannot access platform data"}, status_code=403)
     return await call_next(request)
+
+
+PLATFORM_PATHS = ("/api/ops", "/api/knowledge", "/api/data")
+PLATFORM_EXCLUDED_ROLES = {"logistics", "insurer", "regulator", "supplier", "customer"}
 
 
 class LoginIn(BaseModel):
@@ -88,7 +100,8 @@ def health():
 def meta():
     counts = {t: q1(f"SELECT count(*)::int AS n FROM {t}{' WHERE NOT is_validation' if t == 'returns' else ''}")["n"]
               for t in ("customers", "products", "orders", "returns", "policies")}
-    spent = q1("SELECT coalesce(sum(cost_usd),0)::float AS s FROM agent_runs")["s"]
+    from . import governor  # v1.2: spend across budget envelopes (prompt ledger), never below legacy agent_runs total
+    spent = max(governor.total_spent(), q1("SELECT coalesce(sum(cost_usd),0)::float AS s FROM agent_runs")["s"])
     return {"app": "ReCircle AI", "mode": llm.mode(),
             "models": {"text": config.LLM_MODEL, "vision": config.LLM_VISION_MODEL, "embed": config.EMBED_MODEL},
             "counts": counts, "budget": {"spent_usd": round(spent, 4), "limit_usd": config.BUDGET_LIMIT_USD},
@@ -210,11 +223,12 @@ def policies(category: str | None = None):
 class AskBody(BaseModel):
     question: str
     category: str | None = None
+    asset_types: list[str] | None = None  # v1.2: filter knowledge asset types/ids; default all
 
 
 @app.post("/api/policy/ask")
 def policy_ask(body: AskBody):
-    return rag.answer(body.question, body.category)
+    return rag.answer(body.question, body.category, body.asset_types)
 
 
 # ------------------------------------------------------------------ returns
