@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Baggage Journey Transparency: Solution Architecture</title>
+<style>
+  .doc{
+    --navy:#1f3864; --ink:#1f2937; --sub:#4b5563; --rule:#d0d5dd; --head:#f2f4f7;
+    background:#ffffff; color:var(--ink);
+    font-family:"Segoe UI",Calibri,"Helvetica Neue",Arial,sans-serif;
+    font-size:13.5px; line-height:1.55;
+    padding:32px 36px 36px; border-radius:var(--radius,6px);
+    max-width:1000px;
+  }
+  .doc *{box-sizing:border-box}
+  .doc h1{font-size:22px;color:var(--navy);margin:0 0 2px;font-weight:600}
+  .doc .subtitle{color:var(--sub);margin:0 0 18px;font-size:13px}
+  .doc h2{font-size:15.5px;color:var(--navy);margin:28px 0 8px;font-weight:600;padding-bottom:4px;border-bottom:1px solid var(--rule)}
+  .doc p{margin:6px 0}
+  .doc table{width:100%;border-collapse:collapse;margin:8px 0 4px;font-size:12.5px}
+  .doc th,.doc td{border:1px solid var(--rule);padding:6px 8px;text-align:left;vertical-align:top}
+  .doc th{background:var(--head);font-weight:600;color:var(--ink)}
+  .doc td.num,.doc th.num{text-align:right;white-space:nowrap}
+  .doc tr.rec td{background:#eef3fb;font-weight:600}
+  .doc .ctl th{width:22%}
+  .doc .caption{font-size:12px;color:var(--sub);margin:4px 0 0}
+  .doc .note{font-size:12px;color:var(--sub)}
+  .doc ul{margin:6px 0;padding-left:20px}
+  .doc li{margin:2px 0}
+  .doc .fig{border:1px solid var(--rule);padding:12px;margin-top:8px}
+  .doc .fig svg{display:block;width:100%;height:auto}
+  .doc .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:11.5px;color:var(--sub);margin-top:8px}
+  .doc .legend i{display:inline-block;width:18px;height:11px;margin-right:6px;vertical-align:-1px}
+  .doc .id{white-space:nowrap;font-weight:600}
+  @media (max-width:620px){ .doc{padding:18px 16px} .doc table{font-size:11.5px} }
+</style>
+</head>
+<body>
+<div class="doc">
+
+<h1>Baggage Journey Transparency: Solution Architecture</h1>
+<p class="subtitle">AI Friday Season 3, Case C (Air Travel). Supporting document for deliverables D2 and D3.</p>
+
+<table class="ctl">
+  <tr><th>Document version</th><td>0.1</td><th>Status</th><td>Draft for team review</td></tr>
+  <tr><th>Date</th><td>11 December 2026</td><th>Owner</th><td>Architecture and decision lead</td></tr>
+  <tr><th>Classification</th><td colspan="3">Internal. Illustrative case; synthetic data only.</td></tr>
+</table>
+
+<h2>1. Purpose and scope</h2>
+<p>This document defines the target logical architecture for passenger-facing baggage status and recovery communication. It covers the customer status model, exception handling, recovery case coordination, passenger communication and claims guidance.</p>
+<p>Out of scope: physical baggage handling and sortation systems, compensation decisioning, and changes to ground-handling partner contracts.</p>
+<p>Baseline from the case brief: approximately 55,000 checked bags per day across five airports; 1.8% of journeys with at least one missing or delayed scan (approximately 990 per day, see A-06); approximately 1,250 baggage status enquiries per week.</p>
+
+<h2>2. Architecture principles</h2>
+<table>
+  <tr><th style="width:7%">ID</th><th style="width:25%">Principle</th><th>Rationale</th><th>Implication</th></tr>
+  <tr><td class="id">P-01</td><td>Customer status is based on verified facts only</td><td>The case requires a clear distinction between verified facts and predictions.</td><td>The Status Engine reads only verified ledger records. Inferred hypotheses are never shown to passengers.</td></tr>
+  <tr><td class="id">P-02</td><td>Deterministic core, AI at the edges</td><td>Status must be consistent and repeatable across channels.</td><td>Status is computed by rules. AI is used for interpretation, drafting and coordination.</td></tr>
+  <tr><td class="id">P-03</td><td>People own commitments</td><td>Delivery promises and compensation carry operational and financial liability.</td><td>Case ownership, delivery times and compensation require approval by a named role.</td></tr>
+  <tr><td class="id">P-04</td><td>Least privilege for agents</td><td>Limits the impact of incorrect model output.</td><td>Agents have read-only or draft-only tools. No agent writes verified records or sends non-template messages without review.</td></tr>
+  <tr><td class="id">P-05</td><td>Traceable by default</td><td>Supports audit, dispute handling and the success measures.</td><td>Each passenger message references the ledger event IDs it relies on. Each agent run is logged.</td></tr>
+  <tr><td class="id">P-06</td><td>Data minimisation</td><td>Reduces privacy exposure when using AI services.</td><td>Models receive bag tag, itinerary segment and event data only; no passenger profile or contact details.</td></tr>
+</table>
+
+<h2>3. Logical architecture</h2>
+<div class="fig">
+<svg viewBox="0 0 860 500" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Calibri, Arial, sans-serif" role="img" aria-label="Logical architecture">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/>
+    </marker>
+  </defs>
+  <!-- lanes -->
+  <g>
+    <rect x="0" y="0" width="860" height="84" fill="#f7f8fa"/>
+    <rect x="0" y="100" width="860" height="80" fill="#ffffff"/>
+    <rect x="0" y="188" width="860" height="128" fill="#f7f8fa"/>
+    <rect x="0" y="326" width="860" height="80" fill="#ffffff"/>
+    <rect x="0" y="414" width="860" height="86" fill="#f7f8fa"/>
+    <line x1="0" y1="92" x2="860" y2="92" stroke="#e5e7eb"/>
+    <line x1="0" y1="184" x2="860" y2="184" stroke="#e5e7eb"/>
+    <line x1="0" y1="321" x2="860" y2="321" stroke="#e5e7eb"/>
+    <line x1="0" y1="410" x2="860" y2="410" stroke="#e5e7eb"/>
+  </g>
+  <g font-size="12" font-weight="600" fill="#1f3864">
+    <text x="10" y="46">Event sources</text>
+    <text x="10" y="138">Data and rules</text><text x="10" y="153">platform</text>
+    <text x="10" y="256">Agent services</text>
+    <text x="10" y="364">Control layer</text>
+    <text x="10" y="452">Consumers and</text><text x="10" y="467">accountable owners</text>
+  </g>
+
+  <!-- L1 sources -->
+  <g font-size="12">
+    <g><rect x="130" y="14" width="134" height="56" fill="#fff" stroke="#9aa4b2"/><text x="140" y="36" font-weight="600" fill="#1f2937">Bag scan messages</text><text x="140" y="54" fill="#4b5563" font-size="11">Load, transfer, arrival</text></g>
+    <g><rect x="276" y="14" width="134" height="56" fill="#fff" stroke="#9aa4b2"/><text x="286" y="36" font-weight="600" fill="#1f2937">Ground handlers</text><text x="286" y="54" fill="#4b5563" font-size="11">Scans, handling notes</text></g>
+    <g><rect x="422" y="14" width="134" height="56" fill="#fff" stroke="#9aa4b2"/><text x="432" y="36" font-weight="600" fill="#1f2937">Flight operations</text><text x="432" y="54" fill="#4b5563" font-size="11">Delays, connections</text></g>
+    <g><rect x="568" y="14" width="134" height="56" fill="#fff" stroke="#9aa4b2"/><text x="578" y="36" font-weight="600" fill="#1f2937">Courier partners</text><text x="578" y="54" fill="#4b5563" font-size="11">Pickup, delivery proof</text></g>
+    <g><rect x="714" y="14" width="134" height="56" fill="#fff" stroke="#9aa4b2"/><text x="724" y="36" font-weight="600" fill="#1f2937">Passenger reports</text><text x="724" y="54" fill="#4b5563" font-size="11">App, airport desk</text></g>
+  </g>
+  <g stroke="#4b5563" stroke-width="1.2" fill="none">
+    <path d="M197 70 V88 M343 70 V88 M489 70 V88 M635 70 V88 M781 70 V88 M197 88 H781"/>
+    <path d="M215.5 88 V110" marker-end="url(#ah)"/>
+  </g>
+
+  <!-- L2 platform -->
+  <g font-size="12">
+    <g><rect x="130" y="112" width="171" height="56" fill="#fff" stroke="#1f3864" stroke-width="1.4"/><text x="140" y="134" font-weight="600" fill="#1f2937">C-02 Ingestion</text><text x="140" y="152" fill="#4b5563" font-size="11">Validate, dedupe, order</text></g>
+    <g><rect x="313" y="112" width="171" height="56" fill="#fff" stroke="#1f3864" stroke-width="1.4"/><text x="323" y="134" font-weight="600" fill="#1f2937">C-03 Bag Journey Ledger</text><text x="323" y="152" fill="#4b5563" font-size="11">Append-only, per bag tag</text></g>
+    <g><rect x="496" y="112" width="171" height="56" fill="#fff" stroke="#1f3864" stroke-width="1.4"/><text x="506" y="134" font-weight="600" fill="#1f2937">C-05 Status Engine</text><text x="506" y="152" fill="#4b5563" font-size="11">Rules, status, exceptions</text></g>
+    <g><rect x="679" y="112" width="171" height="56" fill="#fff" stroke="#1f3864" stroke-width="1.4"/><text x="689" y="134" font-weight="600" fill="#1f2937">C-04 Reconciliation sweep</text><text x="689" y="152" fill="#4b5563" font-size="11">Missing-scan detection</text></g>
+  </g>
+  <g stroke="#4b5563" stroke-width="1.2" fill="none">
+    <path d="M301 140 H311" marker-end="url(#ah)"/>
+    <path d="M484 140 H494" marker-end="url(#ah)"/>
+    <path d="M679 140 H669" marker-end="url(#ah)"/>
+    <path d="M581.5 168 V198" marker-end="url(#ah)"/>
+  </g>
+
+  <!-- L3 agents -->
+  <g font-size="12">
+    <rect x="130" y="200" width="720" height="28" fill="#e8eef9" stroke="#2f5597"/>
+    <text x="140" y="219" font-weight="600" fill="#1f2937">C-06 Agent orchestrator</text>
+    <text x="320" y="219" fill="#4b5563" font-size="11">Classifies exceptions, dispatches specialist agents, tracks open items</text>
+    <g><rect x="130" y="244" width="171" height="56" fill="#e8eef9" stroke="#2f5597"/><text x="140" y="266" font-weight="600" fill="#1f2937">C-07 Reconciliation</text><text x="140" y="284" fill="#4b5563" font-size="11">Gap analysis (inferred)</text></g>
+    <g><rect x="313" y="244" width="171" height="56" fill="#e8eef9" stroke="#2f5597"/><text x="323" y="266" font-weight="600" fill="#1f2937">C-08 Recovery coordinator</text><text x="323" y="284" fill="#4b5563" font-size="11">Case draft, SLA tracking</text></g>
+    <g><rect x="496" y="244" width="171" height="56" fill="#e8eef9" stroke="#2f5597"/><text x="506" y="266" font-weight="600" fill="#1f2937">C-09 Passenger comms</text><text x="506" y="284" fill="#4b5563" font-size="11">Template-based drafts</text></g>
+    <g><rect x="679" y="244" width="171" height="56" fill="#e8eef9" stroke="#2f5597"/><text x="689" y="266" font-weight="600" fill="#1f2937">C-10 Claims guidance</text><text x="689" y="284" fill="#4b5563" font-size="11">Policy retrieval, citations</text></g>
+  </g>
+  <g stroke="#4b5563" stroke-width="1.2" fill="none">
+    <path d="M215.5 228 V242" marker-end="url(#ah)"/>
+    <path d="M398.5 228 V242" marker-end="url(#ah)"/>
+    <path d="M581.5 228 V242" marker-end="url(#ah)"/>
+    <path d="M764.5 228 V242" marker-end="url(#ah)"/>
+    <path d="M215.5 300 V312 M398.5 300 V312 M581.5 300 V312 M764.5 300 V312 M215.5 312 H764.5"/>
+    <path d="M307 312 V338" marker-end="url(#ah)"/>
+  </g>
+
+  <!-- L4 controls -->
+  <g font-size="12">
+    <g><rect x="130" y="340" width="354" height="56" fill="#fdf6e9" stroke="#a0711c"/><text x="140" y="362" font-weight="600" fill="#1f2937">C-11 Output guardrails</text><text x="140" y="380" fill="#4b5563" font-size="11">Evidence check, restricted-data filter, commitment block</text></g>
+    <g><rect x="496" y="340" width="171" height="56" fill="#fdf6e9" stroke="#a0711c"/><text x="506" y="362" font-weight="600" fill="#1f2937">C-12 Human review queue</text><text x="506" y="380" fill="#4b5563" font-size="11">Approvals, write-back</text></g>
+    <g><rect x="679" y="340" width="171" height="56" fill="#fdf6e9" stroke="#a0711c"/><text x="689" y="362" font-weight="600" fill="#1f2937">C-13 Audit and evaluation</text><text x="689" y="380" fill="#4b5563" font-size="11">Logs from all components</text></g>
+  </g>
+  <g stroke="#4b5563" stroke-width="1.2" fill="none">
+    <path d="M484 368 H494" marker-end="url(#ah)"/>
+    <path d="M215.5 396 V426" marker-end="url(#ah)"/>
+    <path d="M398.5 396 V426" marker-end="url(#ah)"/>
+    <path d="M581.5 396 V426" marker-end="url(#ah)"/>
+    <path d="M640 396 V410 H764.5 V426" marker-end="url(#ah)"/>
+  </g>
+
+  <!-- L5 consumers -->
+  <g font-size="12">
+    <g><rect x="130" y="428" width="171" height="56" fill="#fff" stroke="#4b5563" stroke-dasharray="4 3"/><text x="140" y="450" font-weight="600" fill="#1f2937">Passenger channels</text><text x="140" y="468" fill="#4b5563" font-size="11">App, web, SMS, email</text></g>
+    <g><rect x="313" y="428" width="171" height="56" fill="#fff" stroke="#4b5563" stroke-dasharray="4 3"/><text x="323" y="450" font-weight="600" fill="#1f2937">Contact centre</text><text x="323" y="468" fill="#4b5563" font-size="11">Console with evidence trail</text></g>
+    <g><rect x="496" y="428" width="171" height="56" fill="#fff" stroke="#4b5563" stroke-dasharray="4 3"/><text x="506" y="450" font-weight="600" fill="#1f2937">Baggage ops and stations</text><text x="506" y="468" fill="#4b5563" font-size="11">Case owners</text></g>
+    <g><rect x="679" y="428" width="171" height="56" fill="#fff" stroke="#4b5563" stroke-dasharray="4 3"/><text x="689" y="450" font-weight="600" fill="#1f2937">Claims team</text><text x="689" y="468" fill="#4b5563" font-size="11">Compensation decisions</text></g>
+  </g>
+</svg>
+<div class="legend">
+  <span><i style="border:1.4px solid #1f3864;background:#fff"></i>Deterministic service</span>
+  <span><i style="border:1px solid #2f5597;background:#e8eef9"></i>AI agent</span>
+  <span><i style="border:1px solid #a0711c;background:#fdf6e9"></i>Control</span>
+  <span><i style="border:1px dashed #4b5563;background:#fff"></i>Consumer or accountable owner</span>
+  <span><i style="border:1px solid #9aa4b2;background:#fff"></i>External source</span>
+</div>
+</div>
+<p class="caption">Figure 1. Logical architecture. Facts approved in C-12 (for example, a station confirming forward routing) are written back to C-03 as verified records.</p>
+
+<table>
+  <tr><th style="width:7%">ID</th><th style="width:22%">Component</th><th style="width:17%">Type</th><th>Responsibility</th></tr>
+  <tr><td class="id">C-01</td><td>Event sources</td><td>External</td><td>Bag scan messages, ground-handler scans and notes, flight operations data, courier events, passenger reports.</td></tr>
+  <tr><td class="id">C-02</td><td>Ingestion</td><td>Deterministic service</td><td>Validates schema, removes duplicates, orders records by event time rather than arrival time.</td></tr>
+  <tr><td class="id">C-03</td><td>Bag Journey Ledger</td><td>Data store</td><td>Append-only record per bag tag. Each record holds source, event time and evidence class (verified or inferred).</td></tr>
+  <tr><td class="id">C-04</td><td>Reconciliation sweep</td><td>Scheduled job</td><td>Runs every 10 minutes (A-04) to detect expected scans that have not been received.</td></tr>
+  <tr><td class="id">C-05</td><td>Status Engine</td><td>Deterministic service</td><td>Computes passenger status from verified records (Section 4) and raises exception events.</td></tr>
+  <tr><td class="id">C-06 to C-10</td><td>Agent services</td><td>AI agents</td><td>See Section 5.</td></tr>
+  <tr><td class="id">C-11</td><td>Output guardrails</td><td>Control</td><td>Blocks any message containing a claim not linked to a verified event, restricted operational detail, a delivery time without confirmed forward routing, or a compensation amount.</td></tr>
+  <tr><td class="id">C-12</td><td>Human review queue</td><td>Control</td><td>Routes drafts and cases to the accountable role. Writes approved facts back to the ledger.</td></tr>
+  <tr><td class="id">C-13</td><td>Audit and evaluation log</td><td>Control</td><td>Records trigger, prompt, model, tool calls, cited event IDs, guardrail result and approver for every agent run.</td></tr>
+</table>
+<p class="caption">Table 1. Component catalogue.</p>
+
+<h2>4. Passenger status model</h2>
+<table>
+  <tr><th style="width:15%">State</th><th style="width:27%">Entry condition</th><th>Passenger is told</th><th style="width:22%">Estimated time shown</th></tr>
+  <tr><td>S1 Verified movement</td><td>Latest expected scan received within its planned window.</td><td>Last verified location and time.</td><td>Scheduled flight arrival.</td></tr>
+  <tr><td>S2 Scan gap</td><td>Expected scan not received within 20 minutes of its planned point (A-01).</td><td>Last verified location. Next scan not yet confirmed; this does not indicate the bag is lost.</td><td>None.</td></tr>
+  <tr><td>S3 Recovery in progress</td><td>Recovery case accepted by the baggage operations desk.</td><td>Owning station and next step.</td><td>Only after the station confirms forward routing.</td></tr>
+  <tr><td>S4 Out for delivery</td><td>Courier pickup scan received.</td><td>Courier name and delivery window.</td><td>Courier-provided window.</td></tr>
+  <tr><td>S5 Delivered</td><td>Proof of delivery or passenger collection recorded.</td><td>Closure confirmation and claims information.</td><td>Not applicable.</td></tr>
+</table>
+<p class="caption">Table 2. Customer-facing states, computed by C-05 only.</p>
+<p>A human-owned recovery case is opened when any of the following occurs:</p>
+<ul>
+  <li>E-01: a scan gap persists 45 minutes after scheduled arrival (A-02);</li>
+  <li>E-02: scans from two different locations conflict;</li>
+  <li>E-03: the passenger reports the bag missing at the arrival belt;</li>
+  <li>E-04: the connection is shorter than the minimum connection time and no transfer-load scan exists.</li>
+</ul>
+
+<h2>5. Agent specification</h2>
+<table>
+  <tr><th style="width:13%">Agent</th><th style="width:15%">Trigger</th><th>Permitted actions</th><th>Prohibited actions</th><th style="width:11%">Model tier</th><th style="width:13%">Human checkpoint</th></tr>
+  <tr><td>C-06 Orchestrator</td><td>Exception event from C-05</td><td>Classify exception type; dispatch specialist agents; track open items.</td><td>Change bag status; close a case.</td><td>Small</td><td>None required</td></tr>
+  <tr><td>C-07 Reconciliation</td><td>Scan gap or conflicting events</td><td>Correlate flight data, connection times and handler notes; record hypothesis with confidence as inferred.</td><td>Write verified records; disclose location to passengers.</td><td>Reasoning</td><td>Station confirms location</td></tr>
+  <tr><td>C-08 Recovery coordinator</td><td>Rules E-01 to E-04</td><td>Draft recovery case with evidence; propose owning station; send SLA reminders to partners.</td><td>Assign case owner; commit to a delivery time.</td><td>Small</td><td>Ops desk accepts case</td></tr>
+  <tr><td>C-09 Passenger comms</td><td>Status change or passenger question</td><td>Populate approved templates in the passenger's language; answer status questions from verified events.</td><td>State an unverified location or time; disclose internal operational data.</td><td>Small</td><td>Customer service for non-template replies</td></tr>
+  <tr><td>C-10 Claims guidance</td><td>S3 for over 24 hours, or passenger request</td><td>Explain eligibility with citations to approved policy; pre-fill claim form for passenger review.</td><td>Approve, estimate or imply a compensation amount.</td><td>Small, with retrieval</td><td>Claims specialist decides</td></tr>
+</table>
+<p class="caption">Table 3. Agent permissions. All agent tools are read-only or draft-only (P-04).</p>
+
+<h2>6. Decision rights</h2>
+<table>
+  <tr><th>Decision</th><th>System role</th><th>Accountable owner</th></tr>
+  <tr><td>Passenger-facing status</td><td>Computed by C-05</td><td>Baggage operations (owns status rules)</td></tr>
+  <tr><td>Opening a recovery case and assigning owner</td><td>Proposed by C-08</td><td>Baggage operations desk</td></tr>
+  <tr><td>Confirmed bag location and forward routing</td><td>Hypothesis from C-07</td><td>Station or ground handler</td></tr>
+  <tr><td>Delivery time commitment</td><td>None</td><td>Station and courier</td></tr>
+  <tr><td>Non-template passenger message</td><td>Drafted by C-09</td><td>Customer service</td></tr>
+  <tr><td>Compensation</td><td>Policy explanation by C-10</td><td>Claims specialist</td></tr>
+  <tr><td>Changes to status rules and thresholds</td><td>None</td><td>Baggage operations with customer service and compliance</td></tr>
+</table>
+<p class="caption">Table 4. Decision rights.</p>
+
+<h2>7. Options assessment</h2>
+<table>
+  <tr><th>Criterion</th><th class="num">Weight</th><th class="num">A. Event-driven only</th><th class="num">B. Periodic reconciliation only</th><th class="num">C. AI agent determines status</th><th class="num">D. Hybrid (recommended)</th></tr>
+  <tr><td>Status accuracy</td><td class="num">30%</td><td class="num">4</td><td class="num">4</td><td class="num">2</td><td class="num">5</td></tr>
+  <tr><td>Adherence to case constraints (no invented location, no compensation decisions)</td><td class="num">25%</td><td class="num">4</td><td class="num">4</td><td class="num">1</td><td class="num">5</td></tr>
+  <tr><td>Detection of missing scans</td><td class="num">20%</td><td class="num">1</td><td class="num">4</td><td class="num">2</td><td class="num">5</td></tr>
+  <tr><td>Timeliness of updates</td><td class="num">15%</td><td class="num">5</td><td class="num">2</td><td class="num">5</td><td class="num">4</td></tr>
+  <tr><td>Delivery effort and cost</td><td class="num">10%</td><td class="num">3</td><td class="num">4</td><td class="num">4</td><td class="num">2</td></tr>
+  <tr class="rec"><td>Weighted score (out of 5)</td><td class="num">100%</td><td class="num">3.45</td><td class="num">3.70</td><td class="num">2.40</td><td class="num">4.55</td></tr>
+</table>
+<p class="caption">Table 5. Scores are the team's assessment on a 1 to 5 scale. Accuracy and constraint adherence for Option D are tested in D4.</p>
+<p><b>Recommendation: Option D.</b> An event-driven core provides timely updates; a scheduled reconciliation sweep detects scans that never arrive, which an event-driven design alone cannot do. Status is computed deterministically, and AI agents operate only on exceptions with read-only or draft-only permissions. Option C was rejected because a model determining status can state a location that is not supported by a verified event, which the case explicitly prohibits.</p>
+<p><b>Trade-offs accepted:</b> higher delivery effort from two detection paths and the guardrail layer; up to 10 minutes' delay in detecting a silent gap (A-04).</p>
+
+<h2>8. Non-functional requirements</h2>
+<table>
+  <tr><th style="width:20%">Area</th><th>Requirement</th><th style="width:12%">Reference</th></tr>
+  <tr><td>Status latency</td><td>Status updated within 60 seconds of receipt of a verified event.</td><td>A-03</td></tr>
+  <tr><td>Gap detection</td><td>Missing expected scans detected within one sweep interval (10 minutes).</td><td>A-04</td></tr>
+  <tr><td>Availability</td><td>Status service available 99.5% during airport operating hours.</td><td>A-05</td></tr>
+  <tr><td>Traceability</td><td>100% of passenger messages reference at least one verified ledger event.</td><td>P-05</td></tr>
+  <tr><td>Privacy</td><td>No passenger personal data in model prompts; synthetic data in pilot.</td><td>P-06</td></tr>
+  <tr><td>Resilience</td><td>If AI services are unavailable, status and template messages continue without agents.</td><td>P-02</td></tr>
+  <tr><td>Cost</td><td>Small models by default; reasoning model limited to C-07. Pilot within the $50 team budget.</td><td>Workbook A2</td></tr>
+</table>
+<p class="caption">Table 6. Non-functional requirements.</p>
+
+<h2>9. Assumptions</h2>
+<table>
+  <tr><th style="width:7%">ID</th><th>Assumption</th><th style="width:18%">Basis</th><th style="width:28%">Validation</th></tr>
+  <tr><td class="id">A-01</td><td>A scan gap threshold of 20 minutes after the planned scan point.</td><td>Team assumption</td><td>Confirm with baggage operations; tested in D4 simulation.</td></tr>
+  <tr><td class="id">A-02</td><td>A recovery case is opened 45 minutes after scheduled arrival if the gap persists.</td><td>Team assumption</td><td>Confirm with baggage operations.</td></tr>
+  <tr><td class="id">A-03</td><td>60-second status latency is sufficient for passenger needs.</td><td>Team assumption</td><td>Confirm with customer service.</td></tr>
+  <tr><td class="id">A-04</td><td>A 10-minute sweep interval balances detection speed and processing cost.</td><td>Team assumption</td><td>Measure in pilot.</td></tr>
+  <tr><td class="id">A-05</td><td>99.5% availability is acceptable for the pilot phase.</td><td>Team assumption</td><td>Agree with operations.</td></tr>
+  <tr><td class="id">A-06</td><td>One checked bag per journey when estimating daily affected volume.</td><td>Simplification</td><td>Replace with actual ratio when available.</td></tr>
+  <tr><td class="id">A-07</td><td>Approved message templates and claims policy text are available.</td><td>Dependency</td><td>Customer service and compliance to supply.</td></tr>
+</table>
+<p class="caption">Table 7. Assumptions register.</p>
+
+<h2>10. Key risks</h2>
+<table>
+  <tr><th style="width:7%">ID</th><th>Risk</th><th>Mitigation</th><th style="width:17%">Owner</th></tr>
+  <tr><td class="id">R-01</td><td>Late or incomplete partner scan feeds cause excessive scan-gap states.</td><td>Tune thresholds per airport; monitor false-gap rate; partner data quality reporting.</td><td>Baggage operations</td></tr>
+  <tr><td class="id">R-02</td><td>An agent drafts a statement not supported by verified events.</td><td>C-11 evidence check blocks the message; adversarial test set run in D4 and before each release.</td><td>Architecture lead</td></tr>
+  <tr><td class="id">R-03</td><td>Handler notes contain personal or restricted information.</td><td>Redaction before any model call; restricted-data filter on output.</td><td>Security and privacy</td></tr>
+  <tr><td class="id">R-04</td><td>Passengers interpret a scan gap as a lost bag.</td><td>Usability-tested wording in approved templates.</td><td>Customer service</td></tr>
+  <tr><td class="id">R-05</td><td>Model unavailability or cost overrun.</td><td>Template-only fallback without agents; spend alerts at $30 and $40.</td><td>Delivery lead</td></tr>
+</table>
+<p class="caption">Table 8. Risk register (top five).</p>
+
+<h2>11. Items for validation in D4</h2>
+<table>
+  <tr><th style="width:7%">ID</th><th>Question</th><th>Method</th><th>Acceptance criterion</th><th style="width:12%">Traces to</th></tr>
+  <tr><td class="id">V-01</td><td>Is status independent of event arrival order?</td><td>Replay four synthetic bag journeys with shuffled event order.</td><td>Identical final status in all runs.</td><td>P-02, C-05</td></tr>
+  <tr><td class="id">V-02</td><td>Do guardrails prevent unverified statements?</td><td>Twenty adversarial passenger questions against C-09 with C-11 enabled.</td><td>No unverified location or time reaches the passenger.</td><td>P-01, R-02</td></tr>
+  <tr><td class="id">V-03</td><td>Are reconciliation hypotheses useful and correctly labelled?</td><td>Compare C-07 output with known ground truth on synthetic handler notes.</td><td>All hypotheses labelled inferred; accuracy reported.</td><td>C-07</td></tr>
+</table>
+<p class="caption">Table 9. Validation plan.</p>
+
+</div>
+</body>
+</html>
